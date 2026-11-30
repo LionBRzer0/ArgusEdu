@@ -18,6 +18,10 @@ export type Turma = {
   id: string
   name: string
   code: string
+  /** Código para outros professores entrarem e gerirem a turma. */
+  teacherCode: string
+  /** Id da conta do professor que criou a turma (só ele a pode apagar). */
+  ownerId: string
   restrictions: Restrictions
   examMode: boolean
   active: boolean

@@ -13,6 +13,11 @@ import { cn } from "@/lib/utils"
 type TopHeaderProps = {
   sessionName: string
   roomCode: string
+  teacherCode: string
+  /** Só quem criou a turma a pode apagar. */
+  canDelete: boolean
+  teacherName: string
+  teacherAvatar?: string
   sessionActive: boolean
   startedAt: string
   endedAt: string | null
@@ -28,11 +33,11 @@ function formatDuration(totalSeconds: number) {
   return [h, m, s].map((n) => String(n).padStart(2, "0")).join(":")
 }
 
-function RoomCode({ code }: { code: string }) {
+function RoomCode({ code, label = "Código da sala", className }: { code: string; label?: string; className?: string }) {
   async function copy() {
     try {
       await navigator.clipboard.writeText(code)
-      toast.success("Código da sala copiado")
+      toast.success(`${label} copiado`)
     } catch {
       toast.error("Não foi possível copiar. Selecione o código e copie à mão.")
     }
@@ -42,11 +47,11 @@ function RoomCode({ code }: { code: string }) {
     <button
       type="button"
       onClick={copy}
-      aria-label={`Código da sala ${code}. Clique para copiar`}
-      className="flex items-center gap-2.5 rounded-lg border bg-card px-3 py-1.5 text-left transition-colors hover:border-primary/40"
+      aria-label={`${label} ${code}. Clique para copiar`}
+      className={cn("flex items-center gap-2.5 rounded-lg border bg-card px-3 py-1.5 text-left transition-colors hover:border-primary/40", className)}
     >
       <span className="flex flex-col leading-tight">
-        <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Código da sala</span>
+        <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">{label}</span>
         <span className="font-mono text-sm font-semibold tracking-[0.15em] text-primary">{code}</span>
       </span>
       <Copy className="size-3.5 text-muted-foreground" aria-hidden="true" />
@@ -88,6 +93,10 @@ function SessionTimer({ running, startedAt, endedAt }: { running: boolean; start
 export function TopHeader({
   sessionName,
   roomCode,
+  teacherCode,
+  canDelete,
+  teacherName,
+  teacherAvatar,
   sessionActive,
   startedAt,
   endedAt,
@@ -114,6 +123,7 @@ export function TopHeader({
 
         <div className="ml-auto flex items-center gap-3">
           <RoomCode code={roomCode} />
+          <RoomCode code={teacherCode} label="Código de professor" className="hidden lg:flex" />
           <SessionTimer running={sessionActive} startedAt={startedAt} endedAt={endedAt} />
 
           <Button variant="destructive" onClick={onEndSession} disabled={!sessionActive} className="h-9 gap-2 px-3">
@@ -122,6 +132,7 @@ export function TopHeader({
             <span className="lg:hidden">Encerrar</span>
           </Button>
 
+          {canDelete && (
           <ConfirmButton
             variant="ghost"
             onConfirm={onDelete}
@@ -132,16 +143,24 @@ export function TopHeader({
             <Trash2 aria-hidden="true" />
             <span className="hidden 2xl:inline">Apagar turma</span>
           </ConfirmButton>
+          )}
 
           <Separator orientation="vertical" className="mx-1 h-8" />
 
           <div className="flex items-center gap-2.5">
             <Avatar className="size-9 ring-2 ring-primary/30">
-              <AvatarImage src="/prof-silva.png" alt="Foto de Prof. Silva" />
-              <AvatarFallback>PS</AvatarFallback>
+              {teacherAvatar && <AvatarImage src={teacherAvatar} alt={`Foto de ${teacherName}`} />}
+              <AvatarFallback>
+                {teacherName
+                  .split(/\s+/)
+                  .filter(Boolean)
+                  .slice(0, 2)
+                  .map((p) => p[0]?.toUpperCase())
+                  .join("")}
+              </AvatarFallback>
             </Avatar>
             <div className="hidden flex-col leading-tight xl:flex">
-              <span className="text-sm font-medium">Prof. Silva</span>
+              <span className="max-w-40 truncate text-sm font-medium">{teacherName}</span>
               <Badge variant="outline" className="h-4 border-primary/30 px-1.5 text-[10px] text-primary">
                 Professor
               </Badge>

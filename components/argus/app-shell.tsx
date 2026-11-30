@@ -9,11 +9,47 @@ import { LoginScreen, ROLE_STORAGE_KEY, type LoginRole } from "@/components/argu
 import { StudentJoin } from "@/components/argus/student-join"
 import { StudentWaiting, type EndReason } from "@/components/argus/student-waiting"
 import type { StudentSession, Turma } from "@/lib/classroom-data"
-import { leaveTurma } from "@/lib/classroom-db"
+import { fetchMyRole, leaveTurma, saveMyRole, type AccountRole } from "@/lib/classroom-db"
 import { createClient } from "@/utils/supabase/client"
 
 /** Ecrãs do professor. O aluno nunca chega a estes ecrãs. */
 type TeacherView = "create" | "dashboard"
+
+const toAccountRole = (role: LoginRole): AccountRole => (role === "professor" ? "professor" : "aluno")
+const toLoginRole = (role: AccountRole): LoginRole => (role === "professor" ? "professor" : "student")
+const roleLabel = (role: LoginRole) => (role === "professor" ? "professor" : "aluno")
+
+function storeRole(role: LoginRole) {
+  try {
+    localStorage.setItem(ROLE_STORAGE_KEY, role)
+  } catch {}
+}
+
+/**
+ * Papel da conta guardado na base de dados. Na primeira entrada usa o que escolheu no ecrã de login.
+ * Se a base de dados ainda não tiver a tabela de perfis (SQL por executar), usa a escolha do login.
+ */
+async function resolveRole(choice: LoginRole | null): Promise<LoginRole> {
+  const supabase = createClient()
+  try {
+    const saved = await fetchMyRole(supabase)
+    if (saved) {
+      const role = toLoginRole(saved)
+      if (choice && choice !== role) {
+        toast.info(`Esta conta está registada como ${roleLabel(role)}.`, {
+          description: `Para usar como ${roleLabel(choice)}, use o botão «Sou ${roleLabel(choice)}».`,
+        })
+      }
+      return role
+    }
+    const first = choice ?? "student"
+    await saveMyRole(supabase, toAccountRole(first))
+    return first
+  } catch (error) {
+    console.warn("Não foi possível ler o papel da conta na base de dados", error)
+    return choice ?? "student"
+  }
+}
 
 function readRole(): LoginRole | null {
   try {
@@ -33,6 +69,7 @@ export function AppShell() {
   const [studentSession, setStudentSession] = useState<StudentSession | null>(null)
   const [studentNotice, setStudentNotice] = useState<string | null>(null)
   const greeted = useRef(false)
+  const resolvedFor = useRef<string | null>(null)
 
   // Acompanha a sessão do Supabase (o login com Google devolve o utilizador a esta página)
   useEffect(() => {
@@ -44,17 +81,21 @@ export function AppShell() {
       setReady(true)
       if (!next) {
         greeted.current = false
+        resolvedFor.current = null
         setRole(null)
         return
       }
-      // O papel escolhido no ecrã de login. Sem papel guardado, fica como aluno (o papel com menos acesso).
-      const nextRole = readRole() ?? "student"
-      setRole(nextRole)
-      if (greeted.current) return
-      greeted.current = true
-      if (nextRole === "professor") {
-        toast.success(`Sessão iniciada como ${next.user_metadata?.full_name ?? next.email ?? "professor"}`)
-      }
+      // O papel só é lido uma vez por conta (o Supabase volta a chamar isto ao renovar o token)
+      if (resolvedFor.current === next.id) return
+      resolvedFor.current = next.id
+      void resolveRole(readRole()).then((nextRole) => {
+        if (resolvedFor.current !== next.id) return
+        storeRole(nextRole)
+        setRole(nextRole)
+        if (greeted.current) return
+        greeted.current = true
+        toast.success(`Sessão iniciada como ${next.user_metadata?.full_name ?? next.email ?? roleLabel(nextRole)}`)
+      })
     }
 
     supabase.auth.getSession().then(({ data }) => apply(data.session))
@@ -92,6 +133,30 @@ export function AppShell() {
     setTeacherView("create")
   }
 
+  /** Troca o papel desta conta (botões «Sou aluno» / «Sou professor»). */
+  async function switchRole() {
+    if (!role) return
+    const target: LoginRole = role === "professor" ? "student" : "professor"
+    try {
+      await leaveClass()
+      await saveMyRole(createClient(), toAccountRole(target))
+      storeRole(target)
+      setStudentNotice(null)
+      setTurmaId(null)
+      setTeacherView("create")
+      setRole(target)
+      toast.success(`A conta passou a ${roleLabel(target)}`)
+    } catch (error) {
+      console.error(error)
+      toast.error("Não foi possível mudar o papel da conta")
+    }
+  }
+
+  function openTurma(id: string) {
+    setTurmaId(id)
+    setTeacherView("dashboard")
+  }
+
   function handleStart(turma: Turma) {
     setTurmaId(turma.id)
     setTeacherView("dashboard")
@@ -120,6 +185,7 @@ export function AppShell() {
           setStudentSession(joined)
         }}
         onLogout={logout}
+        onSwitchRole={switchRole}
       />
     )
   } else if (teacherView === "dashboard") {
@@ -132,7 +198,7 @@ export function AppShell() {
       />
     )
   } else {
-    content = <CreateSession onStart={handleStart} onLogout={logout} />
+    content = <CreateSession onStart={handleStart} onOpenTurma={openTurma} onLogout={logout} onSwitchRole={switchRole} />
   }
 
   return (

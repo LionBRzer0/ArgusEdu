@@ -1,14 +1,14 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { DoorOpen, Trash2 } from "lucide-react"
+import { DoorOpen, LogOut, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 import { ConfirmButton } from "@/components/argus/confirm-button"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import type { Turma, TurmaListItem } from "@/lib/classroom-data"
 import { ALL_STUDENTS, sendCommandOnce } from "@/lib/commands"
-import { deleteClosedTurmas, deleteTurma, fetchTurmas, reopenTurma } from "@/lib/classroom-db"
+import { deleteClosedTurmas, deleteTurma, fetchTurmas, leaveTeacherTurma, reopenTurma } from "@/lib/classroom-db"
 import { createClient } from "@/utils/supabase/client"
 
 /** Salas já criadas: voltar a abri-las (mesmo código) ou apagá-las. Não aparece se ainda não houver nenhuma. */
@@ -16,6 +16,11 @@ export function SavedTurmas({ onOpen }: { onOpen: (turma: Turma) => void }) {
   const supabase = useMemo(() => createClient(), [])
   const [items, setItems] = useState<TurmaListItem[] | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [userId, setUserId] = useState<string | null>(null)
+
+  useEffect(() => {
+    void supabase.auth.getUser().then(({ data }) => setUserId(data.user?.id ?? null))
+  }, [supabase])
 
   const load = useCallback(async () => {
     try {
@@ -52,15 +57,32 @@ export function SavedTurmas({ onOpen }: { onOpen: (turma: Turma) => void }) {
       await load()
     } catch (error) {
       console.error(error)
-      toast.error("Não foi possível apagar a turma")
+      toast.error("Não foi possível apagar a turma", { description: (error as { message?: string }).message })
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  /** Professor convidado: deixa de gerir esta turma. */
+  async function leave(item: TurmaListItem) {
+    if (!userId) return
+    setBusyId(item.id)
+    try {
+      await leaveTeacherTurma(supabase, item.id, userId)
+      toast.success(`Saiu da turma "${item.name}"`)
+      await load()
+    } catch (error) {
+      console.error(error)
+      toast.error("Não foi possível sair da turma")
     } finally {
       setBusyId(null)
     }
   }
 
   async function removeClosed() {
+    if (!userId) return
     try {
-      await deleteClosedTurmas(supabase)
+      await deleteClosedTurmas(supabase, userId)
       toast.success("Turmas encerradas apagadas")
       await load()
     } catch (error) {
@@ -70,7 +92,7 @@ export function SavedTurmas({ onOpen }: { onOpen: (turma: Turma) => void }) {
   }
 
   if (!items || items.length === 0) return null
-  const closedCount = items.filter((i) => !i.active).length
+  const closedCount = items.filter((i) => !i.active && i.ownerId === userId).length
 
   return (
     <section aria-labelledby="saved-title" className="mb-6 flex flex-col gap-3 rounded-xl border bg-card p-5">
@@ -95,7 +117,14 @@ export function SavedTurmas({ onOpen }: { onOpen: (turma: Turma) => void }) {
         {items.map((item) => (
           <li key={item.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 p-3">
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="truncate text-sm font-medium">{item.name}</span>
+              <span className="flex items-center gap-2 truncate text-sm font-medium">
+                {item.name}
+                {userId && item.ownerId !== userId && (
+                  <Badge variant="secondary" className="text-[10px]">
+                    Convidado
+                  </Badge>
+                )}
+              </span>
               <span className="text-xs text-muted-foreground">
                 {item.studentCount} {item.studentCount === 1 ? "aluno" : "alunos"} · {new Date(item.startedAt).toLocaleDateString("pt-PT")}
               </span>
@@ -109,18 +138,33 @@ export function SavedTurmas({ onOpen }: { onOpen: (turma: Turma) => void }) {
                 <DoorOpen aria-hidden="true" />
                 {item.active ? "Continuar" : "Reabrir"}
               </Button>
-              <ConfirmButton
-                variant="outline"
-                size="sm"
-                className="gap-1.5"
-                disabled={busyId === item.id}
-                confirmLabel="Apagar?"
-                onConfirm={() => remove(item)}
-                aria-label={`Apagar turma ${item.name}`}
-              >
-                <Trash2 aria-hidden="true" />
-                Apagar
-              </ConfirmButton>
+              {userId && item.ownerId !== userId ? (
+                <ConfirmButton
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5"
+                  disabled={busyId === item.id}
+                  confirmLabel="Sair?"
+                  onConfirm={() => leave(item)}
+                  aria-label={`Deixar de gerir a turma ${item.name}`}
+                >
+                  <LogOut aria-hidden="true" />
+                  Sair
+                </ConfirmButton>
+              ) : (
+                <ConfirmButton
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5"
+                  disabled={busyId === item.id}
+                  confirmLabel="Apagar?"
+                  onConfirm={() => remove(item)}
+                  aria-label={`Apagar turma ${item.name}`}
+                >
+                  <Trash2 aria-hidden="true" />
+                  Apagar
+                </ConfirmButton>
+              )}
             </div>
           </li>
         ))}

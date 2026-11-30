@@ -2,8 +2,9 @@
 
 import { useState, type FormEvent } from "react"
 import type { User } from "@supabase/supabase-js"
-import { LogIn, LogOut } from "lucide-react"
+import { LogIn, LogOut, Presentation } from "lucide-react"
 import { BrandMark } from "@/components/argus/brand"
+import { ConfirmButton } from "@/components/argus/confirm-button"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -23,9 +24,11 @@ type StudentJoinProps = {
   notice?: string | null
   onJoined: (session: StudentSession) => void
   onLogout: () => void
+  /** Troca esta conta para professor. */
+  onSwitchRole: () => void
 }
 
-export function StudentJoin({ user, notice, onJoined, onLogout }: StudentJoinProps) {
+export function StudentJoin({ user, notice, onJoined, onLogout, onSwitchRole }: StudentJoinProps) {
   const [code, setCode] = useState("")
   const [joining, setJoining] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -90,10 +93,22 @@ export function StudentJoin({ user, notice, onJoined, onLogout }: StudentJoinPro
             <LogIn aria-hidden="true" />
             {joining ? "A entrar…" : "Entrar na sala"}
           </Button>
-          <Button type="button" variant="ghost" onClick={onLogout} className="gap-2">
-            <LogOut aria-hidden="true" />
-            Terminar sessão
-          </Button>
+          <div className="grid grid-cols-2 gap-2">
+            <ConfirmButton
+              type="button"
+              variant="ghost"
+              onConfirm={onSwitchRole}
+              confirmLabel="Mudar a conta?"
+              className="gap-2"
+            >
+              <Presentation aria-hidden="true" />
+              Sou professor
+            </ConfirmButton>
+            <Button type="button" variant="ghost" onClick={onLogout} className="gap-2">
+              <LogOut aria-hidden="true" />
+              Terminar sessão
+            </Button>
+          </div>
         </form>
       </section>
     </main>

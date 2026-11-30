@@ -2,10 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 import type { RealtimeChannel, User } from "@supabase/supabase-js"
-import { ExternalLink, Lock, LogOut, Monitor, Radio, Users } from "lucide-react"
+import { ExternalLink, Lock, LogOut, Monitor, MonitorUp, Radio, Users } from "lucide-react"
 import { toast } from "sonner"
 import { BrandMark } from "@/components/argus/brand"
+import { StudentChat } from "@/components/argus/chat"
 import { StudentScreenShare } from "@/components/argus/StudentScreenShare"
+import { TeacherScreenViewer } from "@/components/argus/TeacherScreenViewer"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -40,6 +42,7 @@ export function StudentWaiting({ session, user, onLogout, onEnded }: StudentWait
   const avatarUrl = typeof user?.user_metadata?.avatar_url === "string" ? user.user_metadata.avatar_url : undefined
 
   const [locked, setLocked] = useState(session.locked)
+  const [sharing, setSharingState] = useState(false) // a partilha do ecrã inteiro é obrigatória para usar a sala
   const [link, setLink] = useState<string | null>(null)
   const endedRef = useRef(onEnded)
   useEffect(() => {
@@ -148,11 +151,12 @@ export function StudentWaiting({ session, user, onLogout, onEnded }: StudentWait
   }, [supabase, session.studentId])
 
   return (
-    <main className="flex flex-1 flex-col items-center justify-center gap-8 p-6">
+    <main className="flex flex-1 flex-col items-center gap-6 p-4 lg:p-6">
       <BrandMark />
+      <div className="grid w-full max-w-6xl items-start gap-6 lg:grid-cols-[380px_1fr]">
       <section
         aria-labelledby="waiting-title"
-        className="w-full max-w-md overflow-hidden rounded-2xl border bg-card shadow-2xl shadow-black/20"
+        className="w-full overflow-hidden rounded-2xl border bg-card shadow-2xl shadow-black/20"
       >
         <div className="flex flex-col items-center gap-5 px-6 pb-6 pt-10 text-center">
           <div className="relative flex size-20 items-center justify-center" aria-hidden="true">
@@ -167,12 +171,15 @@ export function StudentWaiting({ session, user, onLogout, onEnded }: StudentWait
               Ligado à sala {session.turmaName}
             </h1>
             <p className="text-pretty text-sm text-muted-foreground">
-              Partilhe o seu ecrã para o professor poder acompanhar o seu trabalho. Mantenha esta janela aberta: o professor é avisado se sair dela.
+              É obrigatório partilhar o ecrã inteiro para usar a sala. Mantenha esta janela aberta: o professor é avisado se sair dela.
             </p>
           </div>
-          <Badge variant="outline" className="gap-1.5 border-primary/30 text-primary">
-            <span className="size-1.5 animate-pulse rounded-full bg-primary" aria-hidden="true" />
-            Pronto para ligar
+          <Badge
+            variant="outline"
+            className={sharing ? "gap-1.5 border-primary/30 text-primary" : "gap-1.5 border-destructive/40 text-destructive"}
+          >
+            <span className={sharing ? "size-1.5 animate-pulse rounded-full bg-primary" : "size-1.5 rounded-full bg-destructive"} aria-hidden="true" />
+            {sharing ? "Na sala" : "Partilha de ecrã em falta"}
           </Badge>
         </div>
 
@@ -239,6 +246,7 @@ export function StudentWaiting({ session, user, onLogout, onEnded }: StudentWait
             alunoId={session.studentId}
             className="bg-background/50"
             onSharingChange={(active) => {
+              setSharingState(active)
               void setSharing(supabase, active).catch((error) => console.error(error))
             }}
           />
@@ -249,6 +257,40 @@ export function StudentWaiting({ session, user, onLogout, onEnded }: StudentWait
           </Button>
         </div>
       </section>
+
+      {sharing ? (
+        <div className="flex min-w-0 flex-col gap-4">
+          <section aria-label="Ecrã do professor" className="flex flex-col gap-2">
+            <h2 className="text-sm font-semibold">Ecrã do professor</h2>
+            <TeacherScreenViewer
+              turmaId={session.turmaId}
+              alunoId="aula"
+              alunoNome="professor"
+              messages={{
+                waiting: "O professor não está a partilhar o ecrã.",
+                ended: "O professor parou de partilhar o ecrã.",
+                failed: "Não foi possível ligar ao ecrã do professor.",
+              }}
+            />
+          </section>
+          <StudentChat turmaId={session.turmaId} studentId={session.studentId} className="h-[28rem]" />
+        </div>
+      ) : (
+        <section
+          aria-label="Sala bloqueada"
+          className="flex min-h-80 flex-col items-center justify-center gap-3 rounded-2xl border border-dashed bg-card/50 p-8 text-center"
+        >
+          <span className="flex size-12 items-center justify-center rounded-full bg-primary/15 text-primary">
+            <MonitorUp className="size-6" aria-hidden="true" />
+          </span>
+          <h2 className="text-base font-semibold">Partilhe o ecrã inteiro para entrar na sala</h2>
+          <p className="max-w-sm text-pretty text-sm text-muted-foreground">
+            O chat e o ecrã do professor aparecem aqui depois de clicar em «Partilhar Ecrã» e escolher «Ecrã inteiro».
+            Se parar a partilha, a sala volta a ficar bloqueada e o professor é avisado.
+          </p>
+        </section>
+      )}
+      </div>
 
       {locked && (
         <div
