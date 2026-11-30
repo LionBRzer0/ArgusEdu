@@ -91,7 +91,7 @@ export function LoginScreen() {
           <div className="flex flex-col gap-2">
             <BrandMark className="mb-4 lg:hidden" />
             <h2 className="text-2xl font-semibold tracking-tight">Entrar</h2>
-            <p className="text-sm text-muted-foreground">Use a sua conta Google institucional para continuar.</p>
+            <p className="text-sm text-muted-foreground">Use a sua conta Google (pessoal ou da escola) para continuar.</p>
           </div>
 
           <fieldset className="flex flex-col gap-2">
@@ -136,7 +136,7 @@ export function LoginScreen() {
             </Button>
             <p className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
               <ShieldCheck className="size-3.5 text-primary" aria-hidden="true" />
-              Apenas contas do domínio da escola são aceites
+              Na primeira entrada escolhe o tipo de conta. Pode trocar depois.
             </p>
           </div>
         </div>
