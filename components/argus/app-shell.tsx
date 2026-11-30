@@ -46,8 +46,9 @@ async function resolveRole(choice: LoginRole | null): Promise<LoginRole> {
     await saveMyRole(supabase, toAccountRole(first))
     return first
   } catch (error) {
+    // Sem a tabela de perfis ainda (SQL por executar) ou falha de rede: volta a tentar mais tarde
     console.warn("Não foi possível ler o papel da conta na base de dados", error)
-    return choice ?? "student"
+    throw error
   }
 }
 
@@ -88,14 +89,45 @@ export function AppShell() {
       // O papel só é lido uma vez por conta (o Supabase volta a chamar isto ao renovar o token)
       if (resolvedFor.current === next.id) return
       resolvedFor.current = next.id
-      void resolveRole(readRole()).then((nextRole) => {
+      const choice = readRole()
+      const show = (nextRole: LoginRole) => {
         if (resolvedFor.current !== next.id) return
         storeRole(nextRole)
         setRole(nextRole)
         if (greeted.current) return
         greeted.current = true
         toast.success(`Sessão iniciada como ${next.user_metadata?.full_name ?? next.email ?? roleLabel(nextRole)}`)
-      })
+      }
+      resolveRole(choice)
+        .then(show)
+        .catch(() => {
+          // Mostra a app com a escolha do login e guarda o papel quando a base de dados responder
+          show(choice ?? "student")
+          retryRole(next.id, choice ?? "student")
+        })
+    }
+
+    /** Tenta guardar o papel de novo quando o separador volta a ter foco (ou a cada 15 s). */
+    function retryRole(userId: string, fallback: LoginRole) {
+      let done = false
+      const attempt = () => {
+        if (done || resolvedFor.current !== userId) return stop()
+        resolveRole(fallback)
+          .then((nextRole) => {
+            stop()
+            if (resolvedFor.current !== userId) return
+            storeRole(nextRole)
+            setRole(nextRole)
+          })
+          .catch(() => {})
+      }
+      const timer = setInterval(attempt, 15000)
+      window.addEventListener("focus", attempt)
+      function stop() {
+        done = true
+        clearInterval(timer)
+        window.removeEventListener("focus", attempt)
+      }
     }
 
     supabase.auth.getSession().then(({ data }) => apply(data.session))
