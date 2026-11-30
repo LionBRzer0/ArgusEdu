@@ -197,9 +197,14 @@ drop policy if exists "Professor cria turmas" on public.turmas;
 drop policy if exists "Professores alteram as suas turmas" on public.turmas;
 drop policy if exists "Dono apaga a turma" on public.turmas;
 
+-- O dono é verificado pela própria linha: ao criar uma turma (insert ... returning) a linha nova
+-- ainda não é visível para a consulta dentro de e_professor_da_turma.
 create policy "Professores veem as suas turmas"
   on public.turmas for select to authenticated
-  using (public.e_professor_da_turma(id));
+  using (
+    (professor_id = (select auth.uid()) and public.e_professor())
+    or public.e_professor_da_turma(id)
+  );
 
 create policy "Professor cria turmas"
   on public.turmas for insert to authenticated
@@ -207,8 +212,8 @@ create policy "Professor cria turmas"
 
 create policy "Professores alteram as suas turmas"
   on public.turmas for update to authenticated
-  using (public.e_professor_da_turma(id))
-  with check (public.e_professor_da_turma(id));
+  using ((professor_id = (select auth.uid()) and public.e_professor()) or public.e_professor_da_turma(id))
+  with check ((professor_id = (select auth.uid()) and public.e_professor()) or public.e_professor_da_turma(id));
 
 create policy "Dono apaga a turma"
   on public.turmas for delete to authenticated
