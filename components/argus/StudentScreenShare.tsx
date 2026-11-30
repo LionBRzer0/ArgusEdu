@@ -17,7 +17,13 @@ import { createClient } from "@/utils/supabase/client"
 
 type StudentScreenShareProps = {
   turmaId: string
+  /** Canal de sinalização: o id do aluno, ou "aula" para o professor transmitir o seu ecrã à turma. */
   alunoId: string
+  /** O aluno tem de partilhar o ecrã inteiro. O professor pode partilhar só uma janela ou separador. */
+  requireFullScreen?: boolean
+  title?: string
+  idleText?: string
+  sharingText?: string
   /** Servidores ICE fixos. Por omissão vêm de /api/ice-servers (STUN + TURN configurado na Vercel). */
   iceServers?: RTCIceServer[]
   /** Chamado quando o aluno começa/pára de partilhar (por ex. para avisar o professor). */
@@ -29,7 +35,17 @@ type StudentScreenShareProps = {
  * Ecrã do aluno: o botão "Partilhar Ecrã" pede o ecrã ao navegador (getDisplayMedia)
  * e envia-o por WebRTC a cada professor que o peça. A sinalização vai pelo Supabase Realtime.
  */
-export function StudentScreenShare({ turmaId, alunoId, iceServers, onSharingChange, className }: StudentScreenShareProps) {
+export function StudentScreenShare({
+  turmaId,
+  alunoId,
+  requireFullScreen = true,
+  title = "Partilha de ecrã",
+  idleText = "O professor só vê o seu ecrã depois de clicar em Partilhar.",
+  sharingText = "O professor consegue ver o seu ecrã.",
+  iceServers,
+  onSharingChange,
+  className,
+}: StudentScreenShareProps) {
   const supabase = useMemo(() => createClient(), [])
   const [connected, setConnected] = useState(false)
   const [sharing, setSharing] = useState(false)
@@ -200,20 +216,29 @@ export function StudentScreenShare({ turmaId, alunoId, iceServers, onSharingChan
       // Poucas imagens por segundo: chega para monitorizar e poupa a rede da escola.
       // `displaySurface: "monitor"` e as restantes opções são dicas (Chrome/Edge): a lista abre no separador
       // "Ecrã inteiro", não deixa partilhar este separador nem trocar de janela a meio.
-      const stream = await navigator.mediaDevices.getDisplayMedia({
-        video: { displaySurface: "monitor", frameRate: { ideal: 5, max: 10 } },
-        audio: false,
-        monitorTypeSurfaces: "include",
-        selfBrowserSurface: "exclude",
-        surfaceSwitching: "exclude",
-        systemAudio: "exclude",
-      } as DisplayMediaStreamOptions)
+      const stream = await navigator.mediaDevices.getDisplayMedia(
+        (requireFullScreen
+          ? {
+              video: { displaySurface: "monitor", frameRate: { ideal: 5, max: 10 } },
+              audio: false,
+              monitorTypeSurfaces: "include",
+              selfBrowserSurface: "exclude",
+              surfaceSwitching: "exclude",
+              systemAudio: "exclude",
+            }
+          : {
+              // Ecrã do professor para a turma: mais fluido e pode escolher janela ou separador
+              video: { frameRate: { ideal: 15, max: 30 } },
+              audio: false,
+              selfBrowserSurface: "exclude",
+            }) as DisplayMediaStreamOptions,
+      )
 
       // As dicas não obrigam, por isso confirmamos o que o aluno escolheu: "monitor" (ecrã inteiro),
       // "window" ou "browser" (separador). Navegadores que não dizem (ex.: Safari) ficam por verificar.
       const track = stream.getVideoTracks()[0]
       const surface = (track?.getSettings?.() as (MediaTrackSettings & { displaySurface?: string }) | undefined)?.displaySurface
-      if (surface && surface !== "monitor") {
+      if (requireFullScreen && surface && surface !== "monitor") {
         stream.getTracks().forEach((t) => t.stop())
         setError("Tem de partilhar o «Ecrã inteiro», não uma janela nem um separador. Clique em Partilhar Ecrã e escolha o ecrã.")
         return
@@ -236,11 +261,9 @@ export function StudentScreenShare({ turmaId, alunoId, iceServers, onSharingChan
       <div className="flex items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
           <h2 id="screen-share-title" className="text-sm font-semibold">
-            Partilha de ecrã
+            {title}
           </h2>
-          <p className="text-xs text-muted-foreground">
-            {sharing ? "O professor consegue ver o seu ecrã." : "O professor só vê o seu ecrã depois de clicar em Partilhar."}
-          </p>
+          <p className="text-xs text-muted-foreground">{sharing ? sharingText : idleText}</p>
         </div>
         <Badge variant="outline" className={cn("shrink-0 gap-1.5", sharing && "border-primary/30 text-primary")}>
           <span
@@ -263,7 +286,7 @@ export function StudentScreenShare({ turmaId, alunoId, iceServers, onSharingChan
         </Button>
       )}
 
-      {!sharing && !error && !channelError && (
+      {!sharing && !error && !channelError && requireFullScreen && (
         <p className="text-xs text-muted-foreground">Na janela do navegador, escolha «Ecrã inteiro» e confirme.</p>
       )}
 

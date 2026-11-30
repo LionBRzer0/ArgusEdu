@@ -7,8 +7,10 @@ type Client = SupabaseClient
 
 export type TurmaRow = {
   id: string
+  professor_id: string
   nome: string
   codigo: string
+  codigo_professor: string
   bloquear_navegadores: boolean
   desativar_internet: boolean
   restringir_ia: boolean
@@ -34,7 +36,7 @@ export type AlunoRow = {
 }
 
 const TURMA_COLUMNS =
-  "id, nome, codigo, bloquear_navegadores, desativar_internet, restringir_ia, modo_prova, sessao_ativa, iniciada_em, encerrada_em"
+  "id, professor_id, nome, codigo, codigo_professor, bloquear_navegadores, desativar_internet, restringir_ia, modo_prova, sessao_ativa, iniciada_em, encerrada_em"
 
 const ALUNO_COLUMNS =
   "id, turma_id, nome, email, mesa, estado, janela_ativa, ecra, bloqueado, navegadores_bloqueados, motivo_alerta, processos"
@@ -46,6 +48,8 @@ export function rowToTurma(row: TurmaRow): Turma {
     id: row.id,
     name: row.nome,
     code: row.codigo,
+    teacherCode: row.codigo_professor,
+    ownerId: row.professor_id,
     restrictions: {
       blockBrowsers: row.bloquear_navegadores,
       disableInternet: row.desativar_internet,
@@ -249,6 +253,33 @@ export async function setFocus(supabase: Client, focused: boolean) {
   if (error) throw error
 }
 
+// ─── Papel da conta (professor / aluno) ─────────────────────────────────────
+
+export type AccountRole = "professor" | "aluno"
+
+/** Papel guardado na base de dados para esta conta (null se ainda não escolheu). */
+export async function fetchMyRole(supabase: Client): Promise<AccountRole | null> {
+  const { data, error } = await supabase.rpc("meu_papel")
+  if (error) throw error
+  return data === "professor" || data === "aluno" ? data : null
+}
+
+/** Define ou troca o papel da conta. */
+export async function saveMyRole(supabase: Client, role: AccountRole): Promise<AccountRole> {
+  const { error } = await supabase.rpc("definir_papel", { p_papel: role })
+  if (error) throw error
+  return role
+}
+
+/** Um professor entra numa turma de outro professor com o código de professor. */
+export async function joinAsTeacher(supabase: Client, code: string): Promise<{ id: string; name: string }> {
+  const { data, error } = await supabase.rpc("entrar_como_professor", { p_codigo: code })
+  if (error) throw error
+  const row = (data as { out_turma_id: string; out_turma_nome: string }[] | null)?.[0]
+  if (!row) throw new Error("Não foi possível entrar na turma.")
+  return { id: row.out_turma_id, name: row.out_turma_nome }
+}
+
 // ─── Salas guardadas: reabrir e apagar ──────────────────────────────────────
 
 /** Todas as turmas do professor (as ativas primeiro). */
@@ -279,13 +310,20 @@ export async function reopenTurma(supabase: Client, id: string): Promise<Turma> 
 
 /** Apaga a turma e (em cascata) todos os seus alunos. */
 export async function deleteTurma(supabase: Client, id: string) {
-  const { error } = await supabase.from("turmas").delete().eq("id", id)
+  const { data, error } = await supabase.from("turmas").delete().eq("id", id).select("id")
+  if (error) throw error
+  if (!data?.length) throw new Error("Só o professor que criou a turma a pode apagar.")
+}
+
+/** Um professor convidado deixa de gerir a turma (a turma continua a existir). */
+export async function leaveTeacherTurma(supabase: Client, turmaId: string, userId: string) {
+  const { error } = await supabase.from("turma_professores").delete().eq("turma_id", turmaId).eq("user_id", userId)
   if (error) throw error
 }
 
 /** Apaga todas as turmas já encerradas. */
-export async function deleteClosedTurmas(supabase: Client) {
-  const { error } = await supabase.from("turmas").delete().eq("sessao_ativa", false)
+export async function deleteClosedTurmas(supabase: Client, ownerId: string) {
+  const { error } = await supabase.from("turmas").delete().eq("sessao_ativa", false).eq("professor_id", ownerId)
   if (error) throw error
 }
 

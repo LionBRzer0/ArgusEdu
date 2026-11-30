@@ -2,10 +2,13 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Users } from "lucide-react"
+import type { User } from "@supabase/supabase-js"
 import { toast } from "sonner"
+import { TeacherChat } from "@/components/argus/chat"
 import { ClassroomGrid } from "@/components/argus/classroom-grid"
 import { CommandBar } from "@/components/argus/command-bar"
 import { StudentDrawer } from "@/components/argus/student-drawer"
+import { StudentScreenShare } from "@/components/argus/StudentScreenShare"
 import { TopHeader } from "@/components/argus/top-header"
 import { Button } from "@/components/ui/button"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -57,6 +60,14 @@ export function Dashboard({ turmaId, onCreate, onBack, onDeleted }: DashboardPro
   const [students, setStudents] = useState<Student[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
+
+  const [me, setMe] = useState<User | null>(null)
+  useEffect(() => {
+    void supabase.auth.getUser().then(({ data }) => setMe(data.user ?? null))
+  }, [supabase])
+  const userId = me?.id ?? null
+  const myName = (me?.user_metadata?.full_name as string | undefined) ?? me?.email ?? "Professor"
+  const myAvatar = typeof me?.user_metadata?.avatar_url === "string" ? me.user_metadata.avatar_url : undefined
 
   const studentsRef = useRef<Student[]>([])
   useEffect(() => {
@@ -114,12 +125,17 @@ export function Dashboard({ turmaId, onCreate, onBack, onDeleted }: DashboardPro
             return
           }
           const incoming = rowToStudent(payload.new as AlunoRow)
-          // Aluno saiu da janela do ArgusEdu: avisa o professor (o cartão também fica vermelho)
+          // Aluno parou a partilha ou saiu da janela do ArgusEdu: avisa o professor (o cartão também fica vermelho)
           const previous = studentsRef.current.find((s) => s.id === incoming.id)
-          if (incoming.status === "alert" && previous && previous.status !== "alert") {
+          if (
+            incoming.status === "alert" &&
+            previous &&
+            previous.status !== "offline" &&
+            (previous.status !== "alert" || previous.alertReason !== incoming.alertReason)
+          ) {
             const time = new Date().toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" })
-            toast.warning(`${incoming.name} (${incoming.desk}) saiu da janela do ArgusEdu`, {
-              description: `${incoming.alertReason ?? "Fora da janela"} · ${time}`,
+            toast.warning(`${incoming.name} (${incoming.desk})`, {
+              description: `${incoming.alertReason ?? "Alerta"} · ${time}`,
               duration: 10000,
             })
           }
@@ -291,6 +307,10 @@ export function Dashboard({ turmaId, onCreate, onBack, onDeleted }: DashboardPro
         <TopHeader
           sessionName={turma.name}
           roomCode={turma.code}
+          teacherCode={turma.teacherCode}
+          canDelete={userId !== null && userId === turma.ownerId}
+          teacherName={myName}
+          teacherAvatar={myAvatar}
           sessionActive={turma.active}
           startedAt={turma.startedAt}
           endedAt={turma.endedAt}
@@ -298,14 +318,40 @@ export function Dashboard({ turmaId, onCreate, onBack, onDeleted }: DashboardPro
           onDelete={deleteThisTurma}
           onBack={onBack}
         />
-        <main className="mx-auto w-full max-w-[1600px] p-4 lg:p-6">
-          <CommandBar
-            disabled={!turma.active || !commands.ready}
-            onLockAll={lockAll}
-            onSendLink={(url) => sendLink(ALL_STUDENTS, url)}
-            onSendMessage={(text) => void deliver(ALL_STUDENTS, { type: "MESSAGE", text }, "Aviso enviado a todos os alunos")}
-          />
-          <ClassroomGrid students={students} selectedId={drawerOpen ? selectedId : null} onOpen={openStudent} onToggleLock={toggleLock} />
+        <main className="mx-auto grid w-full max-w-[1800px] items-start gap-4 p-4 lg:p-6 xl:grid-cols-[minmax(0,1fr)_380px]">
+          <div className="min-w-0">
+            <CommandBar
+              disabled={!turma.active || !commands.ready}
+              onLockAll={lockAll}
+              onSendLink={(url) => sendLink(ALL_STUDENTS, url)}
+              onSendMessage={(text) => void deliver(ALL_STUDENTS, { type: "MESSAGE", text }, "Aviso enviado a todos os alunos")}
+            />
+            <ClassroomGrid students={students} selectedId={drawerOpen ? selectedId : null} onOpen={openStudent} onToggleLock={toggleLock} />
+          </div>
+          <aside className="flex flex-col gap-4 xl:sticky xl:top-20">
+            {turma.active && (
+              <StudentScreenShare
+                turmaId={turma.id}
+                alunoId="aula"
+                requireFullScreen={false}
+                title="O meu ecrã para a turma"
+                idleText="Opcional: os alunos veem o seu ecrã enquanto o partilhar."
+                sharingText="Os alunos estão a ver o seu ecrã."
+              />
+            )}
+            <div className="flex h-[32rem] flex-col overflow-hidden rounded-xl border bg-card">
+              <TeacherChat
+                turmaId={turma.id}
+                students={students}
+                className="flex-1"
+                onIncoming={(m) => {
+                  if (m.alunoId && m.authorRole === "aluno") {
+                    toast.info(`Mensagem privada de ${m.authorName}`, { description: m.text })
+                  }
+                }}
+              />
+            </div>
+          </aside>
         </main>
         <StudentDrawer
           turmaId={turma.id}
