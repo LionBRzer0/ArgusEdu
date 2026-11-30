@@ -137,6 +137,11 @@ export async function createTurma(supabase: Client, input: NewTurma): Promise<Tu
   let code = input.code
   let turma: Turma | undefined
 
+  // Contas antigas (ou que entraram antes do SQL de papéis) podem ainda não ter o papel guardado
+  if ((await ensureMyRole(supabase, "professor")) !== "professor") {
+    throw new Error("Esta conta está como aluno. Use «Sou professor» para criar turmas.")
+  }
+
   for (let attempt = 0; attempt < 5; attempt++) {
     const { data, error } = await supabase
       .from("turmas")
@@ -151,7 +156,7 @@ export async function createTurma(supabase: Client, input: NewTurma): Promise<Tu
       turma = rowToTurma(data as unknown as TurmaRow)
       break
     }
-    if (error.code !== "23505") throw error // 23505 = código de sala repetido
+    if (error.code !== "23505") throw teacherRoleError(error) // 23505 = código de sala repetido
     code = randomCode()
   }
 
@@ -269,6 +274,24 @@ export async function saveMyRole(supabase: Client, role: AccountRole): Promise<A
   const { error } = await supabase.rpc("definir_papel", { p_papel: role })
   if (error) throw error
   return role
+}
+
+/**
+ * Garante que a conta tem um papel guardado (sem trocar um papel que já exista).
+ * Devolve o papel que ficou na base de dados.
+ */
+export async function ensureMyRole(supabase: Client, role: AccountRole): Promise<AccountRole> {
+  const saved = await fetchMyRole(supabase)
+  if (saved) return saved
+  return saveMyRole(supabase, role)
+}
+
+/** Erro mais claro quando a base de dados recusa uma ação de professor. */
+function teacherRoleError(error: { code?: string; message?: string }) {
+  if (error.code === "42501") {
+    return new Error("A sua conta não está registada como professor. Recarregue a página e tente de novo.")
+  }
+  return error
 }
 
 /** Um professor entra numa turma de outro professor com o código de professor. */

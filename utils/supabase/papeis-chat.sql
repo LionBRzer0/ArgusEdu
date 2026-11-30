@@ -29,6 +29,11 @@ create policy "Cada utilizador lê o seu perfil"
   on public.perfis for select to authenticated
   using (user_id = (select auth.uid()));
 
+-- Quem já criou turmas fica registado como professor
+insert into public.perfis (user_id, papel)
+select distinct t.professor_id, 'professor' from public.turmas t
+on conflict (user_id) do nothing;
+
 create or replace function public.meu_papel()
 returns text
 language sql
