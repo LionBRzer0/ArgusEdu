@@ -1,51 +1,41 @@
 "use client"
 
-import { useState } from "react"
-import { Eye, GraduationCap, Lock, MonitorSmartphone, Presentation, ShieldCheck } from "lucide-react"
+import { useEffect, useState } from "react"
+import { AlertTriangle, Eye, Lock, MonitorSmartphone, ShieldCheck } from "lucide-react"
 import { BrandMark, GoogleIcon } from "@/components/argus/brand"
 import { Button } from "@/components/ui/button"
-import { cn } from "@/lib/utils"
 import { createClient } from "@/utils/supabase/client"
 
-export type LoginRole = "professor" | "student"
-
-export const ROLE_STORAGE_KEY = "argus:role"
-
-const roles: { id: LoginRole; label: string; hint: string; icon: typeof Presentation }[] = [
-  { id: "professor", label: "Sou Professor", hint: "Criar e monitorar sessões", icon: Presentation },
-  { id: "student", label: "Sou Aluno", hint: "Entrar numa sessão", icon: GraduationCap },
-]
-
 const features = [
-  { icon: Eye, title: "Monitoramento em tempo real", text: "Veja todas as telas do laboratório num só painel." },
-  { icon: Lock, title: "Controle de estações", text: "Bloqueie navegadores, apps e ferramentas de IA." },
+  { icon: Eye, title: "Estado ao vivo", text: "Veja quem está na prova, quem saiu da app e o ecrã de cada aluno." },
+  { icon: Lock, title: "Modo exame no computador do aluno", text: "A app ArgusEdu para Windows fica em ecrã inteiro até encerrar a sessão." },
   { icon: MonitorSmartphone, title: "Sessões com código ou QR", text: "Os alunos entram numa sala em segundos." },
 ]
 
 export function LoginScreen() {
-  const [role, setRole] = useState<LoginRole>("professor")
   const [isSigningIn, setIsSigningIn] = useState(false)
+  const [authError, setAuthError] = useState<string | null>(null)
+
+  // Erro devolvido por /auth/callback (?auth_error=...): mostra-o e limpa o endereço
+  useEffect(() => {
+    const url = new URL(window.location.href)
+    const message = url.searchParams.get("auth_error")
+    if (!message) return
+    setAuthError(message)
+    url.searchParams.delete("auth_error")
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash)
+  }, [])
 
   async function handleGoogleSignIn() {
     setIsSigningIn(true)
-    localStorage.setItem(ROLE_STORAGE_KEY, role)
-    
-    const supabase = createClient()
-    
-    // Define explicitamente o redirecionamento para a rota /auth/callback
-    const redirectUrl = typeof window !== "undefined" 
-      ? `${window.location.origin}/auth/callback` 
-      : ""
-
-    const { error } = await supabase.auth.signInWithOAuth({
+    setAuthError(null)
+    const { error } = await createClient().auth.signInWithOAuth({
       provider: "google",
-      options: { 
-        redirectTo: redirectUrl 
-      },
+      options: { redirectTo: `${window.location.origin}/auth/callback` },
     })
-
     if (error) {
       console.error("Erro no login Supabase:", error.message)
+      setAuthError(error.message)
       setIsSigningIn(false)
     }
   }
@@ -91,38 +81,9 @@ export function LoginScreen() {
           <div className="flex flex-col gap-2">
             <BrandMark className="mb-4 lg:hidden" />
             <h2 className="text-2xl font-semibold tracking-tight">Entrar</h2>
-            <p className="text-sm text-muted-foreground">Use a sua conta Google (pessoal ou da escola) para continuar.</p>
+            <p className="text-sm text-muted-foreground">Painel do professor. Use a sua conta Google (pessoal ou da escola).</p>
           </div>
 
-          <fieldset className="flex flex-col gap-2">
-            <legend className="mb-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
-              Tipo de acesso
-            </legend>
-            <div role="radiogroup" aria-label="Tipo de acesso" className="grid grid-cols-2 gap-2">
-              {roles.map(({ id, label, hint, icon: Icon }) => {
-                const active = role === id
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    onClick={() => setRole(id)}
-                    className={cn(
-                      "flex flex-col items-start gap-2 rounded-xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      active ? "border-primary/50 bg-primary/10" : "bg-card hover:bg-accent",
-                    )}
-                  >
-                    <Icon className={cn("size-5", active ? "text-primary" : "text-muted-foreground")} aria-hidden="true" />
-                    <span className="flex flex-col">
-                      <span className="text-sm font-medium">{label}</span>
-                      <span className="text-xs text-muted-foreground">{hint}</span>
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
-          </fieldset>
 
           <div className="flex flex-col gap-3">
             <Button
@@ -134,9 +95,15 @@ export function LoginScreen() {
               <GoogleIcon className="size-5" />
               {isSigningIn ? "A redirecionar…" : "Entrar com Google"}
             </Button>
+            {authError && (
+              <p role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+                <span>Não foi possível iniciar sessão: {authError}</span>
+              </p>
+            )}
             <p className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
               <ShieldCheck className="size-3.5 text-primary" aria-hidden="true" />
-              Na primeira entrada escolhe o tipo de conta. Pode trocar depois.
+              Alunos: usem a app ArgusEdu para Windows.
             </p>
           </div>
         </div>

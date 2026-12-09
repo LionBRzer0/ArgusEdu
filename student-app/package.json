@@ -1,0 +1,58 @@
+{
+  "name": "argusedu-student",
+  "productName": "ArgusEdu Aluno",
+  "version": "1.0.0",
+  "description": "App desktop do aluno ArgusEdu: modo exame ligado ao painel do professor.",
+  "private": true,
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit",
+    "dev": "node build.mjs && electron .",
+    "dist:win": "node build.mjs --production && electron-builder --win nsis portable",
+    "dist:dir": "node build.mjs --production && electron-builder --dir"
+  },
+  "devDependencies": {
+    "@supabase/supabase-js": "^2.120.0",
+    "@types/node": "^24.19.4",
+    "electron": "^45.6.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "typescript": "5.7.3"
+  },
+  "build": {
+    "appId": "pt.argusedu.student",
+    "productName": "ArgusEdu Aluno",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "package.json"
+    ],
+    "protocols": [
+      {
+        "name": "ArgusEdu",
+        "schemes": [
+          "argusedu"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "artifactName": "ArgusEdu-Aluno-${version}-${arch}.${ext}"
+    },
+    "portable": {
+      "artifactName": "ArgusEdu-Aluno-${version}-portable.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "shortcutName": "ArgusEdu Aluno"
+    },
+    "publish": null
+  }
+}

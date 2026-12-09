@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { AlertTriangle, ExternalLink, Lock, LockOpen, Maximize2, Send, UserMinus, X } from "lucide-react"
+import { AlertTriangle, ExternalLink, Lock, LockOpen, Send, UserMinus, X } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -90,14 +90,6 @@ export function StudentDrawer({
                         </span>
                       </div>
                     )}
-                    <Button
-                      variant="secondary"
-                      size="icon-sm"
-                      className="absolute right-2 bottom-2 bg-background/70 backdrop-blur"
-                      aria-label="Tela cheia"
-                    >
-                      <Maximize2 />
-                    </Button>
                   </div>
                   {student.status === "alert" && (
                     <div className="flex items-center gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
@@ -114,11 +106,11 @@ export function StudentDrawer({
                   aria-pressed={student.locked}
                 >
                   {student.locked ? <LockOpen /> : <Lock />}
-                  {student.locked ? "Desbloquear ecrã do ArgusEdu" : "Bloquear ecrã do ArgusEdu"}
+                  {student.locked ? "Desbloquear o ecrã do aluno" : "Bloquear o ecrã do aluno"}
                 </Button>
 
                 <div className="flex flex-col gap-3">
-                  <SectionLabel>Abrir link no navegador do aluno</SectionLabel>
+                  <SectionLabel>Abrir link na app de exame do aluno</SectionLabel>
                   <form
                     className="flex gap-2"
                     onSubmit={async (e) => {
@@ -131,7 +123,7 @@ export function StudentDrawer({
                       value={link}
                       onChange={(e) => setLink(e.target.value)}
                       placeholder="Ex.: escola.pt/prova"
-                      aria-label="Endereço a abrir no navegador do aluno"
+                      aria-label="Endereço a abrir na app de exame do aluno"
                       inputMode="url"
                       autoComplete="off"
                       className="h-9"
@@ -189,7 +181,7 @@ export function StudentDrawer({
                 onClick={() => onRemove(student.id)}
               >
                 <UserMinus aria-hidden="true" />
-                Remover do Monitoramento
+                Remover da sala (liberta o ecrã)
               </Button>
             </div>
           </>

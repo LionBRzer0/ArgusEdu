@@ -1,0 +1,56 @@
+:root {
+  color-scheme: dark;
+  --bg: #09090b;
+  --card: #131316;
+  --border: #27272a;
+  --muted: #a1a1aa;
+  --fg: #fafafa;
+  --primary: #34d399;
+  --primary-fg: #052e1c;
+  --danger: #f87171;
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); }
+body { user-select: none; }
+#app { min-height: 100%; display: flex; flex-direction: column; }
+
+.center { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; padding: 24px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 18px; }
+.brand-mark { width: 36px; height: 36px; border-radius: 10px; border: 1px solid rgba(52, 211, 153, 0.35); background: rgba(52, 211, 153, 0.12); color: var(--primary); display: grid; place-items: center; font-size: 18px; }
+.card { width: 100%; max-width: 420px; background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 16px; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5); }
+.card h1 { margin: 0; font-size: 18px; }
+.muted { color: var(--muted); font-size: 14px; margin: 0; line-height: 1.45; }
+.small { font-size: 12px; }
+.error { color: var(--danger); font-size: 13px; margin: 0; }
+.notice { border: 1px solid rgba(52, 211, 153, 0.35); background: rgba(52, 211, 153, 0.1); border-radius: 10px; padding: 10px 12px; font-size: 14px; margin: 0; }
+
+button { font: inherit; cursor: pointer; border-radius: 10px; border: 1px solid transparent; padding: 10px 14px; font-weight: 500; }
+button:disabled { opacity: 0.5; cursor: default; }
+.btn-primary { background: var(--primary); color: var(--primary-fg); }
+.btn-google { background: #fff; color: #18181b; display: flex; align-items: center; justify-content: center; gap: 10px; height: 46px; }
+.btn-ghost { background: transparent; color: var(--fg); border-color: var(--border); }
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+label { font-size: 13px; color: var(--muted); }
+input.code { width: 100%; height: 56px; border-radius: 10px; border: 1px solid var(--border); background: #0c0c0f; color: var(--fg); text-align: center; font: 600 28px/1 ui-monospace, Consolas, monospace; letter-spacing: 0.2em; text-transform: uppercase; }
+input.code:focus { outline: 2px solid rgba(52, 211, 153, 0.5); }
+
+/* Modo exame */
+.exam-header { position: fixed; inset: 0 0 auto 0; z-index: 10; background: var(--card); border-bottom: 1px solid var(--border); }
+.exam-bar { height: 56px; display: flex; align-items: center; gap: 16px; padding: 0 16px; }
+.exam-bar .grow { flex: 1; min-width: 0; }
+.pill { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); border-radius: 999px; padding: 4px 10px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+.dot.ok { background: var(--primary); }
+.dot.bad { background: var(--danger); }
+.title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.messages { display: flex; flex-direction: column; gap: 6px; padding: 0 16px 10px; }
+.message { display: flex; align-items: flex-start; gap: 10px; background: rgba(250, 204, 21, 0.12); border: 1px solid rgba(250, 204, 21, 0.4); color: #fde68a; border-radius: 10px; padding: 8px 12px; font-size: 14px; }
+.message span { flex: 1; user-select: text; }
+.message button { padding: 2px 8px; background: transparent; color: inherit; border-color: rgba(250, 204, 21, 0.4); font-size: 12px; }
+.waiting { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; padding: 24px; }
+.waiting h2 { margin: 0; font-size: 22px; }
+.lock { position: fixed; inset: 0; z-index: 50; background: rgba(9, 9, 11, 0.97); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; }
+.lock h2 { margin: 0; font-size: 28px; }
+.hidden { display: none !important; }

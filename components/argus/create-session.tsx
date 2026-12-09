@@ -2,10 +2,9 @@
 
 import { useMemo, useState, type FormEvent, type KeyboardEvent } from "react"
 import { QRCodeSVG } from "qrcode.react"
-import { AppWindow, Copy, GraduationCap, Lock, LogOut, MonitorUp, Play, QrCode, RefreshCw, Trash2, UserPlus, Users } from "lucide-react"
+import { AppWindow, Copy, Lock, LogOut, MonitorUp, Play, QrCode, RefreshCw, Trash2, UserPlus, Users } from "lucide-react"
 import { toast } from "sonner"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
-import { ConfirmButton } from "@/components/argus/confirm-button"
 import { JoinAsTeacher } from "@/components/argus/join-as-teacher"
 import { SavedTurmas } from "@/components/argus/saved-turmas"
 import { Button } from "@/components/ui/button"
@@ -18,11 +17,11 @@ import { createClient } from "@/utils/supabase/client"
 
 type RosterEntry = { name: string; email: string }
 
-/** O que o ArgusEdu faz de verdade durante a sessão (não bloqueia nada fora do navegador). */
+/** O que a app ArgusEdu do aluno (Windows) faz durante a sessão. */
 const supervisionItems: { label: string; description: string; icon: typeof Lock }[] = [
-  { label: "Partilha de ecrã", description: "Vê o ecrã inteiro de cada aluno em direto", icon: MonitorUp },
-  { label: "Aviso ao sair da janela", description: "Alerta quando o aluno sai do ArgusEdu", icon: AppWindow },
-  { label: "Bloqueio e mensagens", description: "Bloqueia o ecrã do ArgusEdu e envia avisos ou links", icon: Lock },
+  { label: "Modo exame", description: "A app do aluno fica em ecrã inteiro, por cima de tudo, até encerrar", icon: Lock },
+  { label: "Alerta ao sair", description: "Aviso imediato se o aluno minimizar, trocar de janela ou fechar a app", icon: AppWindow },
+  { label: "Ecrã ao vivo", description: "Vê o ecrã de cada aluno e envia avisos ou o link da prova", icon: MonitorUp },
 ]
 
 function initialsOf(name: string) {
@@ -53,11 +52,9 @@ type CreateSessionProps = {
   /** Abre uma turma pelo id (por ex. depois de entrar com um código de professor). */
   onOpenTurma: (turmaId: string) => void
   onLogout: () => void
-  /** Troca esta conta para aluno. */
-  onSwitchRole: () => void
 }
 
-export function CreateSession({ onStart, onOpenTurma, onLogout, onSwitchRole }: CreateSessionProps) {
+export function CreateSession({ onStart, onOpenTurma, onLogout }: CreateSessionProps) {
   const supabase = useMemo(() => createClient(), [])
   const [name, setName] = useState("")
   const [code, setCode] = useState(randomCode)
@@ -65,7 +62,8 @@ export function CreateSession({ onStart, onOpenTurma, onLogout, onSwitchRole }: 
   const [roster, setRoster] = useState<RosterEntry[]>([])
   const [entry, setEntry] = useState("")
 
-  const joinUrl = `https://argusedu.app/entrar/${code}`
+  // O QR abre /entrar neste site, que mostra o código e abre a app do aluno (argusedu://)
+  const joinUrl = `${typeof window === "undefined" ? "" : window.location.origin}/entrar?codigo=${encodeURIComponent(code)}`
 
   function addStudent() {
     const value = entry.trim()
@@ -126,14 +124,10 @@ export function CreateSession({ onStart, onOpenTurma, onLogout, onSwitchRole }: 
           <span className="font-mono text-[11px] uppercase tracking-widest text-primary">Nova sessão</span>
           <h1 className="text-2xl font-semibold tracking-tight">Criar Nova Prova / Sessão de Aula</h1>
           <p className="text-sm text-muted-foreground">
-            Configure a turma, a forma de entrada dos alunos e as restrições antes de iniciar.
+            Configure a turma e a forma de entrada dos alunos antes de iniciar.
           </p>
         </div>
         <div className="flex shrink-0 flex-col gap-1 sm:flex-row">
-          <ConfirmButton type="button" variant="ghost" size="sm" onConfirm={onSwitchRole} confirmLabel="Mudar a conta?" className="gap-1.5">
-            <GraduationCap aria-hidden="true" />
-            Sou aluno
-          </ConfirmButton>
           <Button type="button" variant="ghost" size="sm" onClick={onLogout} className="gap-1.5">
             <LogOut aria-hidden="true" />
             Terminar sessão
@@ -197,8 +191,7 @@ export function CreateSession({ onStart, onOpenTurma, onLogout, onSwitchRole }: 
                       {code}
                     </output>
                     <p className="text-center text-xs text-muted-foreground sm:text-left">
-                      {"Os alunos digitam o código ou leem o QR em "}
-                      <span className="font-mono text-foreground">argusedu.app/entrar</span>
+                      Os alunos abrem a app ArgusEdu no computador e escrevem o código, ou leem o QR.
                     </p>
                     <div className="flex gap-2">
                       <Button type="button" variant="outline" size="sm" onClick={copyCode} className="gap-1.5">

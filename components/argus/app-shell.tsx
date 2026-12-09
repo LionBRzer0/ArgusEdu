@@ -2,132 +2,67 @@
 
 import { useEffect, useRef, useState } from "react"
 import type { Session, User } from "@supabase/supabase-js"
+import { Download, LogOut, Presentation } from "lucide-react"
 import { toast } from "sonner"
+import { BrandMark } from "@/components/argus/brand"
 import { CreateSession } from "@/components/argus/create-session"
 import { Dashboard } from "@/components/argus/dashboard"
-import { LoginScreen, ROLE_STORAGE_KEY, type LoginRole } from "@/components/argus/login-screen"
-import { StudentJoin } from "@/components/argus/student-join"
-import { StudentWaiting, type EndReason } from "@/components/argus/student-waiting"
-import type { StudentSession, Turma } from "@/lib/classroom-data"
-import { fetchMyRole, leaveTurma, saveMyRole, type AccountRole } from "@/lib/classroom-db"
+import { LoginScreen } from "@/components/argus/login-screen"
+import { Button, buttonVariants } from "@/components/ui/button"
+import type { Turma } from "@/lib/classroom-data"
+import { ensureMyRole, saveMyRole, type AccountRole } from "@/lib/classroom-db"
 import { createClient } from "@/utils/supabase/client"
 
-/** Ecrãs do professor. O aluno nunca chega a estes ecrãs. */
+/** Ecrãs do professor. */
 type TeacherView = "create" | "dashboard"
 
-const toAccountRole = (role: LoginRole): AccountRole => (role === "professor" ? "professor" : "aluno")
-const toLoginRole = (role: AccountRole): LoginRole => (role === "professor" ? "professor" : "student")
-const roleLabel = (role: LoginRole) => (role === "professor" ? "professor" : "aluno")
-
-function storeRole(role: LoginRole) {
-  try {
-    localStorage.setItem(ROLE_STORAGE_KEY, role)
-  } catch {}
-}
+/** Link para descarregar a app desktop do aluno (ex.: página de Releases do GitHub). */
+const STUDENT_APP_URL = process.env.NEXT_PUBLIC_STUDENT_APP_URL
 
 /**
- * Papel da conta guardado na base de dados. Na primeira entrada usa o que escolheu no ecrã de login.
- * Se a base de dados ainda não tiver a tabela de perfis (SQL por executar), usa a escolha do login.
+ * O painel web é só para professores. Os alunos usam a app desktop (student-app/),
+ * que entra em modo exame e fala com o mesmo Supabase.
  */
-async function resolveRole(choice: LoginRole | null): Promise<LoginRole> {
-  const supabase = createClient()
-  try {
-    const saved = await fetchMyRole(supabase)
-    if (saved) {
-      const role = toLoginRole(saved)
-      if (choice && choice !== role) {
-        toast.info(`Esta conta está registada como ${roleLabel(role)}.`, {
-          description: `Para usar como ${roleLabel(choice)}, use o botão «Sou ${roleLabel(choice)}».`,
-        })
-      }
-      return role
-    }
-    const first = choice ?? "student"
-    await saveMyRole(supabase, toAccountRole(first))
-    return first
-  } catch (error) {
-    // Sem a tabela de perfis ainda (SQL por executar) ou falha de rede: volta a tentar mais tarde
-    console.warn("Não foi possível ler o papel da conta na base de dados", error)
-    throw error
-  }
-}
-
-function readRole(): LoginRole | null {
-  try {
-    const value = localStorage.getItem(ROLE_STORAGE_KEY)
-    return value === "student" || value === "professor" ? value : null
-  } catch {
-    return null
-  }
-}
-
 export function AppShell() {
   const [ready, setReady] = useState(false)
   const [user, setUser] = useState<User | null>(null)
-  const [role, setRole] = useState<LoginRole | null>(null)
+  const [role, setRole] = useState<AccountRole | null>(null)
   const [teacherView, setTeacherView] = useState<TeacherView>("create")
   const [turmaId, setTurmaId] = useState<string | null>(null)
-  const [studentSession, setStudentSession] = useState<StudentSession | null>(null)
-  const [studentNotice, setStudentNotice] = useState<string | null>(null)
-  const greeted = useRef(false)
   const resolvedFor = useRef<string | null>(null)
 
-  // Acompanha a sessão do Supabase (o login com Google devolve o utilizador a esta página)
+  // Acompanha a sessão do Supabase (o login com Google volta a esta página via /auth/callback)
   useEffect(() => {
     const supabase = createClient()
 
     function apply(session: Session | null) {
       const next = session?.user ?? null
       setUser(next)
-      setReady(true)
       if (!next) {
-        greeted.current = false
         resolvedFor.current = null
         setRole(null)
+        setReady(true)
         return
       }
       // O papel só é lido uma vez por conta (o Supabase volta a chamar isto ao renovar o token)
       if (resolvedFor.current === next.id) return
       resolvedFor.current = next.id
-      const choice = readRole()
-      const show = (nextRole: LoginRole) => {
-        if (resolvedFor.current !== next.id) return
-        storeRole(nextRole)
-        setRole(nextRole)
-        if (greeted.current) return
-        greeted.current = true
-        toast.success(`Sessão iniciada como ${next.user_metadata?.full_name ?? next.email ?? roleLabel(nextRole)}`)
-      }
-      resolveRole(choice)
-        .then(show)
-        .catch(() => {
-          // Mostra a app com a escolha do login e guarda o papel quando a base de dados responder
-          show(choice ?? "student")
-          retryRole(next.id, choice ?? "student")
+      ensureMyRole(supabase, "professor")
+        .then((saved) => {
+          if (resolvedFor.current !== next.id) return
+          setRole(saved)
+          if (saved === "professor") {
+            toast.success(`Sessão iniciada como ${next.user_metadata?.full_name ?? next.email ?? "professor"}`)
+          }
         })
-    }
-
-    /** Tenta guardar o papel de novo quando o separador volta a ter foco (ou a cada 15 s). */
-    function retryRole(userId: string, fallback: LoginRole) {
-      let done = false
-      const attempt = () => {
-        if (done || resolvedFor.current !== userId) return stop()
-        resolveRole(fallback)
-          .then((nextRole) => {
-            stop()
-            if (resolvedFor.current !== userId) return
-            storeRole(nextRole)
-            setRole(nextRole)
+        .catch((error) => {
+          console.error("Não foi possível ler o papel da conta", error)
+          toast.error("Não foi possível ler a conta na base de dados", {
+            description: "Confirme que executou os scripts SQL de utils/supabase no Supabase.",
           })
-          .catch(() => {})
-      }
-      const timer = setInterval(attempt, 15000)
-      window.addEventListener("focus", attempt)
-      function stop() {
-        done = true
-        clearInterval(timer)
-        window.removeEventListener("focus", attempt)
-      }
+          setRole("professor")
+        })
+        .finally(() => setReady(true))
     }
 
     supabase.auth.getSession().then(({ data }) => apply(data.session))
@@ -137,47 +72,16 @@ export function AppShell() {
     return () => subscription.unsubscribe()
   }, [])
 
-  /** Marca o aluno como offline na turma onde estava (se estava numa). */
-  async function leaveClass() {
-    if (!studentSession) return
-    setStudentSession(null)
-    try {
-      await leaveTurma(createClient())
-    } catch (error) {
-      console.error(error)
-    }
-  }
-
-  /** O professor encerrou a sessão ou removeu o aluno: sai da sala e volta ao ecrã do código. */
-  function handleStudentEnded(reason: EndReason) {
-    setStudentNotice(reason === "ended" ? "O professor encerrou a sessão." : "Foi removido da sala pelo professor.")
-    void leaveClass()
-  }
-
   async function logout() {
-    setStudentNotice(null)
-    await leaveClass() // tem de acontecer antes do signOut, que precisa da sessão
-    try {
-      localStorage.removeItem(ROLE_STORAGE_KEY)
-    } catch {}
     await createClient().auth.signOut()
     setTurmaId(null)
     setTeacherView("create")
   }
 
-  /** Troca o papel desta conta (botões «Sou aluno» / «Sou professor»). */
-  async function switchRole() {
-    if (!role) return
-    const target: LoginRole = role === "professor" ? "student" : "professor"
+  async function becomeTeacher() {
     try {
-      await leaveClass()
-      await saveMyRole(createClient(), toAccountRole(target))
-      storeRole(target)
-      setStudentNotice(null)
-      setTurmaId(null)
-      setTeacherView("create")
-      setRole(target)
-      toast.success(`A conta passou a ${roleLabel(target)}`)
+      setRole(await saveMyRole(createClient(), "professor"))
+      toast.success("A conta passou a professor")
     } catch (error) {
       console.error(error)
       toast.error("Não foi possível mudar o papel da conta")
@@ -190,8 +94,7 @@ export function AppShell() {
   }
 
   function handleStart(turma: Turma) {
-    setTurmaId(turma.id)
-    setTeacherView("dashboard")
+    openTurma(turma.id)
     toast.success(`Sessão "${turma.name}" iniciada`)
   }
 
@@ -203,34 +106,40 @@ export function AppShell() {
   let content: React.ReactNode
   if (!ready) {
     content = null
-  } else if (!user || !role) {
+  } else if (!user) {
     content = <LoginScreen />
-  } else if (role === "student") {
-    content = studentSession ? (
-      <StudentWaiting session={studentSession} user={user} onLogout={logout} onEnded={handleStudentEnded} />
-    ) : (
-      <StudentJoin
-        user={user}
-        notice={studentNotice}
-        onJoined={(joined) => {
-          setStudentNotice(null)
-          setStudentSession(joined)
-        }}
-        onLogout={logout}
-        onSwitchRole={switchRole}
-      />
+  } else if (role === "aluno") {
+    content = (
+      <main className="flex flex-1 flex-col items-center justify-center gap-8 p-6">
+        <BrandMark />
+        <section className="flex w-full max-w-md flex-col gap-4 rounded-2xl border bg-card p-6 text-center shadow-2xl shadow-black/20">
+          <h1 className="text-lg font-semibold tracking-tight">Esta conta é de aluno</h1>
+          <p className="text-sm text-muted-foreground">
+            Os alunos entram nas provas com a app ArgusEdu para Windows, não pelo navegador.
+          </p>
+          {STUDENT_APP_URL && (
+            <a href={STUDENT_APP_URL} className={buttonVariants({ className: "gap-2" })}>
+              <Download aria-hidden="true" />
+              Descarregar a app do aluno
+            </a>
+          )}
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant="ghost" onClick={becomeTeacher} className="gap-2">
+              <Presentation aria-hidden="true" />
+              Sou professor
+            </Button>
+            <Button variant="ghost" onClick={logout} className="gap-2">
+              <LogOut aria-hidden="true" />
+              Terminar sessão
+            </Button>
+          </div>
+        </section>
+      </main>
     )
   } else if (teacherView === "dashboard") {
-    content = (
-      <Dashboard
-        turmaId={turmaId}
-        onCreate={backToTurmas}
-        onBack={backToTurmas}
-        onDeleted={backToTurmas}
-      />
-    )
+    content = <Dashboard turmaId={turmaId} onCreate={backToTurmas} onBack={backToTurmas} onDeleted={backToTurmas} />
   } else {
-    content = <CreateSession onStart={handleStart} onOpenTurma={openTurma} onLogout={logout} onSwitchRole={switchRole} />
+    content = <CreateSession onStart={handleStart} onOpenTurma={openTurma} onLogout={logout} />
   }
 
   return (

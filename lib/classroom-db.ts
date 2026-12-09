@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
-import type { Process, Student, StudentSession, StudentStatus, Turma, TurmaListItem } from "@/lib/classroom-data"
+import type { Student, StudentSession, StudentStatus, Turma, TurmaListItem } from "@/lib/classroom-data"
 
 type Client = SupabaseClient
 
@@ -11,10 +11,6 @@ export type TurmaRow = {
   nome: string
   codigo: string
   codigo_professor: string
-  bloquear_navegadores: boolean
-  desativar_internet: boolean
-  restringir_ia: boolean
-  modo_prova: boolean
   sessao_ativa: boolean
   iniciada_em: string
   encerrada_em: string | null
@@ -28,18 +24,17 @@ export type AlunoRow = {
   mesa: string
   estado: StudentStatus
   janela_ativa: string
-  ecra: string
   bloqueado: boolean
-  navegadores_bloqueados: boolean
   motivo_alerta: string | null
-  processos: Process[]
+  partilha_ativa: boolean | null
+  ultimo_sinal: string | null
 }
 
 const TURMA_COLUMNS =
-  "id, professor_id, nome, codigo, codigo_professor, bloquear_navegadores, desativar_internet, restringir_ia, modo_prova, sessao_ativa, iniciada_em, encerrada_em"
+  "id, professor_id, nome, codigo, codigo_professor, sessao_ativa, iniciada_em, encerrada_em"
 
 const ALUNO_COLUMNS =
-  "id, turma_id, nome, email, mesa, estado, janela_ativa, ecra, bloqueado, navegadores_bloqueados, motivo_alerta, processos"
+  "id, turma_id, nome, email, mesa, estado, janela_ativa, bloqueado, motivo_alerta, partilha_ativa, ultimo_sinal"
 
 // ─── Conversões linha ⇄ tipos da app ────────────────────────────────────────
 
@@ -50,12 +45,6 @@ export function rowToTurma(row: TurmaRow): Turma {
     code: row.codigo,
     teacherCode: row.codigo_professor,
     ownerId: row.professor_id,
-    restrictions: {
-      blockBrowsers: row.bloquear_navegadores,
-      disableInternet: row.desativar_internet,
-      restrictAI: row.restringir_ia,
-    },
-    examMode: row.modo_prova,
     active: row.sessao_ativa,
     startedAt: row.iniciada_em,
     endedAt: row.encerrada_em,
@@ -69,11 +58,10 @@ export function rowToStudent(row: AlunoRow): Student {
     desk: row.mesa,
     status: row.estado,
     activeWindow: row.janela_ativa,
-    screen: row.ecra,
     locked: row.bloqueado,
-    browsersBlocked: row.navegadores_bloqueados,
     alertReason: row.motivo_alerta ?? undefined,
-    processes: Array.isArray(row.processos) ? row.processos : [],
+    sharing: row.partilha_ativa ?? false,
+    lastSeen: row.ultimo_sinal ?? null,
   }
 }
 
@@ -83,11 +71,8 @@ function studentPatchToRow(patch: Partial<Student>): Partial<AlunoRow> {
   if ("desk" in patch) row.mesa = patch.desk
   if ("status" in patch) row.estado = patch.status
   if ("activeWindow" in patch) row.janela_ativa = patch.activeWindow
-  if ("screen" in patch) row.ecra = patch.screen
   if ("locked" in patch) row.bloqueado = patch.locked
-  if ("browsersBlocked" in patch) row.navegadores_bloqueados = patch.browsersBlocked
   if ("alertReason" in patch) row.motivo_alerta = patch.alertReason ?? null
-  if ("processes" in patch) row.processos = patch.processes
   return row
 }
 
@@ -196,7 +181,7 @@ export async function deleteStudent(supabase: Client, id: string) {
 export async function saveEndSession(supabase: Client, turmaId: string, endedAt: string) {
   const { error } = await supabase
     .from("turmas")
-    .update({ sessao_ativa: false, modo_prova: false, encerrada_em: endedAt })
+    .update({ sessao_ativa: false, encerrada_em: endedAt })
     .eq("id", turmaId)
   if (error) throw error
   const { error: studentsError } = await supabase
@@ -204,16 +189,15 @@ export async function saveEndSession(supabase: Client, turmaId: string, endedAt:
     .update({
       estado: "offline",
       janela_ativa: "Desconectado",
-      ecra: "",
       bloqueado: false,
       motivo_alerta: null,
-      processos: [],
+      partilha_ativa: false,
     })
     .eq("turma_id", turmaId)
   if (studentsError) throw studentsError
 }
 
-// ─── Lado do aluno (funções seguras no Supabase; o aluno não acede às tabelas) ──
+// ─── App desktop do aluno (funções seguras no Supabase; o aluno não acede às tabelas) ──
 
 type JoinRow = {
   out_turma_id: string
@@ -240,22 +224,30 @@ export async function joinTurma(supabase: Client, code: string): Promise<Student
   }
 }
 
-/** Marca como offline as estações deste aluno. */
-export async function leaveTurma(supabase: Client) {
-  const { error } = await supabase.rpc("sair_da_turma")
-  if (error) throw error
-}
+/** Resposta ao batimento da app desktop: o estado real da sessão segundo a base de dados. */
+export type HeartbeatResult = { sessionActive: boolean; locked: boolean; inTurma: boolean }
 
-/** O aluno indica se está a partilhar o ecrã (aparece no cartão do professor). */
-export async function setSharing(supabase: Client, active: boolean) {
-  const { error } = await supabase.rpc("definir_partilha", { p_ativa: active })
+/**
+ * Batimento (heartbeat) da app desktop do aluno: diz se a app está em primeiro plano e a partilhar o ecrã.
+ * Devolve se a sessão continua ativa, se o aluno está bloqueado e se ainda pertence à turma.
+ */
+export async function sendHeartbeat(
+  supabase: Client,
+  turmaId: string,
+  state: { focused: boolean; sharing: boolean },
+): Promise<HeartbeatResult> {
+  const { data, error } = await supabase.rpc("sinal_de_vida", {
+    p_turma: turmaId,
+    p_focado: state.focused,
+    p_partilha: state.sharing,
+  })
   if (error) throw error
-}
-
-/** O aluno indica se a janela do ArgusEdu está em primeiro plano (o professor recebe um alerta se sair). */
-export async function setFocus(supabase: Client, focused: boolean) {
-  const { error } = await supabase.rpc("definir_foco", { p_focado: focused })
-  if (error) throw error
+  const row = (data as { out_sessao_ativa: boolean; out_bloqueado: boolean; out_na_turma: boolean }[] | null)?.[0]
+  return {
+    sessionActive: row?.out_sessao_ativa ?? false,
+    locked: row?.out_bloqueado ?? false,
+    inTurma: row?.out_na_turma ?? false,
+  }
 }
 
 // ─── Papel da conta (professor / aluno) ─────────────────────────────────────
@@ -323,7 +315,7 @@ export async function fetchTurmas(supabase: Client): Promise<TurmaListItem[]> {
 export async function reopenTurma(supabase: Client, id: string): Promise<Turma> {
   const { data, error } = await supabase
     .from("turmas")
-    .update({ sessao_ativa: true, encerrada_em: null, iniciada_em: new Date().toISOString(), modo_prova: false })
+    .update({ sessao_ativa: true, encerrada_em: null, iniciada_em: new Date().toISOString() })
     .eq("id", id)
     .select(TURMA_COLUMNS)
     .single()
