@@ -1,0 +1,312 @@
+import path from "node:path"
+import {
+  app,
+  BrowserWindow,
+  desktopCapturer,
+  ipcMain,
+  Menu,
+  screen,
+  session,
+  WebContentsView,
+  type WebContents,
+} from "electron"
+import { IPC } from "../shared/bridge"
+import { isBlockedInput, Lockdown } from "./lockdown"
+import { startOAuth } from "./oauth"
+
+const PROTOCOL = "argusedu"
+const EXAM_PARTITION = "persist:argus-exame"
+
+let win: BrowserWindow | null = null
+let examView: WebContentsView | null = null
+let examVisible = false
+let topInset = 64
+let quitting = false
+let pendingDeepLink: string | null = null
+
+const lockdown = new Lockdown(() => win)
+
+// ─── Uma só instância + endereço argusedu:// ────────────────────────────────
+
+const gotLock = app.requestSingleInstanceLock()
+if (!gotLock) {
+  app.quit()
+} else {
+  app.on("second-instance", (_event, argv) => {
+    handleDeepLink(argv.find((arg) => arg.startsWith(`${PROTOCOL}://`)))
+    if (win) {
+      if (win.isMinimized()) win.restore()
+      win.focus()
+    }
+  })
+}
+
+if (process.defaultApp && process.argv.length >= 2) {
+  // Em desenvolvimento (electron .) o Windows tem de saber qual script abrir
+  app.setAsDefaultProtocolClient(PROTOCOL, process.execPath, [path.resolve(process.argv[1])])
+} else {
+  app.setAsDefaultProtocolClient(PROTOCOL)
+}
+
+/** argusedu://entrar?codigo=K7X-92Q → envia o código à interface. */
+function handleDeepLink(raw: string | undefined) {
+  if (!raw) return
+  try {
+    const url = new URL(raw)
+    const code = url.searchParams.get("codigo")?.toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 7)
+    if (!code) return
+    if (win && !win.webContents.isLoading()) win.webContents.send(IPC.deepLink, code)
+    else pendingDeepLink = code
+  } catch {}
+}
+handleDeepLink(process.argv.find((arg) => arg.startsWith(`${PROTOCOL}://`)))
+
+// ─── Janela principal ───────────────────────────────────────────────────────
+
+function hardenWebContents(contents: WebContents) {
+  // Teclas de sistema/devtools bloqueadas enquanto o modo exame estiver ativo
+  contents.on("before-input-event", (event, input) => {
+    if (lockdown.active && isBlockedInput(input)) event.preventDefault()
+  })
+}
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1100,
+    height: 760,
+    minWidth: 800,
+    minHeight: 600,
+    title: "ArgusEdu Aluno",
+    backgroundColor: "#09090b",
+    autoHideMenuBar: true,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      devTools: __DEV__,
+      backgroundThrottling: false, // o batimento e a partilha de ecrã continuam com a janela tapada
+    },
+  })
+  Menu.setApplicationMenu(null)
+  hardenWebContents(win.webContents)
+
+  // A interface é local: qualquer navegação para fora é recusada
+  win.webContents.on("will-navigate", (event) => event.preventDefault())
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }))
+
+  win.once("ready-to-show", () => win?.show())
+  win.webContents.on("did-finish-load", () => {
+    if (pendingDeepLink) {
+      win?.webContents.send(IPC.deepLink, pendingDeepLink)
+      pendingDeepLink = null
+    }
+  })
+
+  // Foco: o professor é avisado na hora se o aluno sair da janela de exame
+  const sendFocus = (focused: boolean) => win?.webContents.send(IPC.focusChanged, focused)
+  win.on("focus", () => sendFocus(true))
+  win.on("blur", () => {
+    sendFocus(false)
+    if (lockdown.active) setTimeout(() => lockdown.refocus(), 150)
+  })
+  win.on("minimize", () => {
+    sendFocus(false)
+    if (lockdown.active) setTimeout(() => lockdown.refocus(), 50)
+  })
+  win.on("leave-full-screen", () => lockdown.active && lockdown.refocus())
+  win.on("resize", layoutExamView)
+  win.on("close", (event) => {
+    if (lockdown.active && !quitting) event.preventDefault()
+  })
+  win.on("closed", () => {
+    win = null
+    examView = null
+  })
+
+  // Verificação extra a cada segundo (há formas de perder o foco que não geram "blur")
+  setInterval(() => {
+    if (!lockdown.active || !win || win.isDestroyed()) return
+    if (!win.isFocused() || win.isMinimized()) {
+      sendFocus(false)
+      lockdown.refocus()
+    }
+  }, 1000)
+
+  void win.loadFile(path.join(__dirname, "renderer", "index.html"))
+}
+
+// ─── Página da prova (link enviado pelo professor) ──────────────────────────
+
+function isWebUrl(raw: string) {
+  try {
+    const url = new URL(raw)
+    return url.protocol === "https:" || url.protocol === "http:"
+  } catch {
+    return false
+  }
+}
+
+function ensureExamView() {
+  if (examView || !win) return examView
+  const examSession = session.fromPartition(EXAM_PARTITION)
+  // Páginas da prova não podem pedir câmara, microfone, ecrã, notificações, etc.
+  examSession.setPermissionRequestHandler((_wc, permission, callback) => callback(permission === "fullscreen"))
+  examSession.setPermissionCheckHandler(() => false)
+  examSession.setDisplayMediaRequestHandler((_req, callback) => callback({}))
+  // User-agent de Chrome normal: alguns sites (ex.: Google Forms) recusam o "Electron" no user-agent
+  examSession.setUserAgent(examSession.getUserAgent().replace(/\s(Electron|argusedu-student)\/\S+/g, ""))
+
+  examView = new WebContentsView({
+    webPreferences: {
+      partition: EXAM_PARTITION,
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      devTools: __DEV__,
+    },
+  })
+  const contents = examView.webContents
+  hardenWebContents(contents)
+  // Links que abririam outra janela abrem no mesmo sítio, dentro da janela de exame
+  contents.setWindowOpenHandler(({ url }) => {
+    if (isWebUrl(url)) void contents.loadURL(url)
+    return { action: "deny" }
+  })
+  contents.on("will-navigate", (event, url) => {
+    if (!isWebUrl(url)) event.preventDefault()
+  })
+  win.contentView.addChildView(examView)
+  layoutExamView()
+  return examView
+}
+
+function layoutExamView() {
+  if (!win || !examView) return
+  const [width, height] = win.getContentSize()
+  examView.setBounds({ x: 0, y: topInset, width, height: Math.max(0, height - topInset) })
+  examView.setVisible(examVisible)
+}
+
+// ─── IPC ────────────────────────────────────────────────────────────────────
+
+function fromMainWindow(event: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent) {
+  return win !== null && event.sender === win.webContents
+}
+
+ipcMain.handle(IPC.oauth, (event, authUrl: string) => {
+  if (!fromMainWindow(event)) return { error: "Pedido recusado." }
+  return startOAuth(String(authUrl), () => {
+    if (win?.isMinimized()) win.restore()
+    win?.focus()
+  })
+})
+
+ipcMain.handle(IPC.lockdown, (event, active: boolean) => {
+  if (!fromMainWindow(event)) return null
+  if (active) return lockdown.enable()
+  examVisible = false
+  layoutExamView()
+  return lockdown.disable()
+})
+
+ipcMain.handle(IPC.isFocused, () => Boolean(win?.isFocused() && !win.isMinimized()))
+
+ipcMain.handle(IPC.examOpen, async (event, url: string) => {
+  if (!fromMainWindow(event) || !lockdown.active || !isWebUrl(String(url))) return false
+  const view = ensureExamView()
+  if (!view) return false
+  examVisible = true
+  layoutExamView()
+  try {
+    await view.webContents.loadURL(String(url))
+  } catch (error) {
+    // Erros de carregamento (ex.: sem rede) aparecem na própria página; a vista fica aberta
+    console.warn("Falha ao abrir a página da prova", error)
+  }
+  return true
+})
+
+ipcMain.on(IPC.examVisible, (event, visible: boolean) => {
+  if (!fromMainWindow(event)) return
+  examVisible = Boolean(visible) && examView !== null && lockdown.active
+  layoutExamView()
+})
+
+ipcMain.on(IPC.examClose, (event) => {
+  if (!fromMainWindow(event) || !examView || !win) return
+  win.contentView.removeChildView(examView)
+  examView.webContents.close()
+  examView = null
+  examVisible = false
+})
+
+ipcMain.on(IPC.topInset, (event, px: number) => {
+  if (!fromMainWindow(event)) return
+  topInset = Math.max(0, Math.min(400, Math.round(Number(px) || 0)))
+  layoutExamView()
+})
+
+ipcMain.on(IPC.attention, (event) => {
+  if (!fromMainWindow(event) || !win) return
+  win.flashFrame(true)
+  setTimeout(() => win?.flashFrame(false), 3000)
+})
+
+ipcMain.handle(IPC.iceServers, async (event, accessToken: string) => {
+  const stun: RTCIceServer[] = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }]
+  if (!fromMainWindow(event) || !__WEB_URL__) return stun
+  try {
+    const res = await fetch(new URL("/api/ice-servers", __WEB_URL__), {
+      headers: { Authorization: `Bearer ${String(accessToken)}` },
+    })
+    const data = (await res.json()) as { iceServers?: RTCIceServer[] }
+    return Array.isArray(data.iceServers) && data.iceServers.length > 0 ? data.iceServers : stun
+  } catch (error) {
+    console.warn("Não foi possível obter servidores TURN; a usar só STUN", error)
+    return stun
+  }
+})
+
+ipcMain.on(IPC.quit, (event) => {
+  if (!fromMainWindow(event) || lockdown.active) return
+  quitting = true
+  app.quit()
+})
+
+// ─── Arranque ───────────────────────────────────────────────────────────────
+
+app.on("before-quit", (event) => {
+  if (lockdown.active && !quitting) event.preventDefault()
+})
+
+app.on("window-all-closed", () => {
+  if (!lockdown.active) app.quit()
+})
+
+app.whenReady().then(() => {
+  if (!gotLock) return
+  // A interface pede o ecrã com getDisplayMedia: entregamos o ecrã principal sem janela de escolha
+  session.defaultSession.setDisplayMediaRequestHandler(async (request, callback) => {
+    if (!win || (request.frame?.url && !request.frame.url.startsWith("file://"))) {
+      callback({})
+      return
+    }
+    try {
+      const sources = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 0, height: 0 } })
+      const display = screen.getDisplayMatching(win.getBounds())
+      const source = sources.find((s) => s.display_id === String(display.id)) ?? sources[0]
+      callback(source ? { video: source } : {})
+    } catch (error) {
+      console.error("Não foi possível capturar o ecrã", error)
+      callback({})
+    }
+  })
+  // A interface só precisa de captura de ecrã (câmara, microfone, notificações… recusados)
+  session.defaultSession.setPermissionRequestHandler((wc, permission, callback) =>
+    callback((permission === "display-capture" || permission === "media") && wc === win?.webContents),
+  )
+
+  createWindow()
+})

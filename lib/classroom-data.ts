@@ -1,19 +1,5 @@
 export type StudentStatus = "online" | "alert" | "offline"
 
-export type Process = {
-  pid: number
-  name: string
-  cpu: number
-  memoryMb: number
-  flagged?: boolean
-}
-
-export type Restrictions = {
-  blockBrowsers: boolean
-  disableInternet: boolean
-  restrictAI: boolean
-}
-
 export type Turma = {
   id: string
   name: string
@@ -22,14 +8,12 @@ export type Turma = {
   teacherCode: string
   /** Id da conta do professor que criou a turma (só ele a pode apagar). */
   ownerId: string
-  restrictions: Restrictions
-  examMode: boolean
   active: boolean
   startedAt: string
   endedAt: string | null
 }
 
-/** Dados do aluno depois de entrar numa turma com o código de sala. */
+/** Dados do aluno depois de entrar numa turma com o código de sala (app desktop). */
 export type StudentSession = {
   turmaId: string
   turmaName: string
@@ -48,18 +32,13 @@ export type Student = {
   desk: string
   status: StudentStatus
   activeWindow: string
-  screen: string
   locked: boolean
-  browsersBlocked: boolean
   alertReason?: string
-  processes: Process[]
+  /** A app do aluno está a enviar o ecrã. */
+  sharing: boolean
+  /** Último batimento (heartbeat) enviado pela app desktop do aluno. */
+  lastSeen: string | null
 }
 
-export function initials(name: string) {
-  return name
-    .split(" ")
-    .map((part) => part[0])
-    .slice(0, 2)
-    .join("")
-    .toUpperCase()
-}
+/** Sem batimento há mais do que isto, a app do aluno foi fechada à força ou perdeu a rede. */
+export const HEARTBEAT_STALE_MS = 35_000

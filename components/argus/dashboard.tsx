@@ -4,15 +4,13 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { Users } from "lucide-react"
 import type { User } from "@supabase/supabase-js"
 import { toast } from "sonner"
-import { TeacherChat } from "@/components/argus/chat"
 import { ClassroomGrid } from "@/components/argus/classroom-grid"
 import { CommandBar } from "@/components/argus/command-bar"
 import { StudentDrawer } from "@/components/argus/student-drawer"
-import { StudentScreenShare } from "@/components/argus/StudentScreenShare"
 import { TopHeader } from "@/components/argus/top-header"
 import { Button } from "@/components/ui/button"
 import { TooltipProvider } from "@/components/ui/tooltip"
-import type { Student, Turma } from "@/lib/classroom-data"
+import { HEARTBEAT_STALE_MS, type Student, type Turma } from "@/lib/classroom-data"
 import {
   deleteStudent,
   deleteTurma,
@@ -31,6 +29,13 @@ import { createClient } from "@/utils/supabase/client"
 type Phase = "loading" | "ready" | "empty" | "error"
 
 const byDesk = (a: Student, b: Student) => a.desk.localeCompare(b.desk, undefined, { numeric: true })
+
+const STALE_REASON = "Sem sinal da app (fechada à força ou sem rede)"
+
+/** A app desktop deixou de enviar batimentos: o aluno fechou-a à força ou perdeu a rede. */
+function isStale(student: Student, now: number) {
+  return student.status !== "offline" && student.lastSeen !== null && now - new Date(student.lastSeen).getTime() > HEARTBEAT_STALE_MS
+}
 
 function Notice({ title, children }: { title: string; children?: React.ReactNode }) {
   return (
@@ -74,8 +79,33 @@ export function Dashboard({ turmaId, onCreate, onBack, onDeleted }: DashboardPro
     studentsRef.current = students
   })
 
+  // Relógio para detetar apps que deixaram de dar sinal
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 5000)
+    return () => clearInterval(id)
+  }, [])
+  const shown = useMemo(
+    () => students.map((s) => (isStale(s, now) ? { ...s, status: "alert" as const, alertReason: STALE_REASON } : s)),
+    [students, now],
+  )
+  const staleIds = shown.filter((s) => s.alertReason === STALE_REASON).map((s) => s.id).join(",")
+  const warnedStale = useRef(new Set<string>())
+  useEffect(() => {
+    const ids = staleIds ? staleIds.split(",") : []
+    for (const id of ids) {
+      if (warnedStale.current.has(id)) continue
+      warnedStale.current.add(id)
+      const s = studentsRef.current.find((x) => x.id === id)
+      if (s) toast.warning(`${s.name} (${s.desk})`, { description: STALE_REASON, duration: 10000 })
+    }
+    warnedStale.current.forEach((id) => {
+      if (!ids.includes(id)) warnedStale.current.delete(id)
+    })
+  }, [staleIds])
+
   const loadedId = turma?.id ?? null
-  const selected = students.find((s) => s.id === selectedId) ?? null
+  const selected = shown.find((s) => s.id === selectedId) ?? null
   const commands = useTeacherCommands(supabase, loadedId)
 
   // Lê turma + alunos do Supabase
@@ -125,7 +155,7 @@ export function Dashboard({ turmaId, onCreate, onBack, onDeleted }: DashboardPro
             return
           }
           const incoming = rowToStudent(payload.new as AlunoRow)
-          // Aluno parou a partilha ou saiu da janela do ArgusEdu: avisa o professor (o cartão também fica vermelho)
+          // Aluno saiu da app de exame ou parou a partilha: avisa o professor (o cartão também fica vermelho)
           const previous = studentsRef.current.find((s) => s.id === incoming.id)
           if (
             incoming.status === "alert" &&
@@ -228,7 +258,7 @@ export function Dashboard({ turmaId, onCreate, onBack, onDeleted }: DashboardPro
     setDrawerOpen(false)
     setStudents((prev) => prev.filter((s) => s.id !== id))
     toast(`${name} removido do monitoramento`)
-    await commands.send(id, { type: "REMOVE_STUDENT" }) // o aluno para de partilhar e sai da sala
+    await commands.send(id, { type: "REMOVE_STUDENT" }) // a app do aluno confirma na base de dados e sai do modo exame
     await save(deleteStudent(supabase, id), "Não foi possível remover o aluno")
   }
 
@@ -254,16 +284,16 @@ export function Dashboard({ turmaId, onCreate, onBack, onDeleted }: DashboardPro
         ...s,
         status: "offline",
         activeWindow: "Desconectado",
-        screen: "",
         locked: false,
+        sharing: false,
         alertReason: undefined,
-        processes: [],
       })),
     )
-    toast.error("Sessão encerrada", { description: "Todos os alunos foram desligados." })
+    toast.error("Sessão encerrada", { description: "As apps dos alunos saem do modo exame." })
     void (async () => {
-      await deliver(ALL_STUDENTS, { type: "END_SESSION" })
+      // Primeiro a base de dados: é por ela que a app do aluno confirma que pode libertar o ecrã
       await save(saveEndSession(supabase, id, endedAt), "Não foi possível encerrar a sessão")
+      await deliver(ALL_STUDENTS, { type: "END_SESSION" })
     })()
   }
 
@@ -318,40 +348,14 @@ export function Dashboard({ turmaId, onCreate, onBack, onDeleted }: DashboardPro
           onDelete={deleteThisTurma}
           onBack={onBack}
         />
-        <main className="mx-auto grid w-full max-w-[1800px] items-start gap-4 p-4 lg:p-6 xl:grid-cols-[minmax(0,1fr)_380px]">
-          <div className="min-w-0">
-            <CommandBar
-              disabled={!turma.active || !commands.ready}
-              onLockAll={lockAll}
-              onSendLink={(url) => sendLink(ALL_STUDENTS, url)}
-              onSendMessage={(text) => void deliver(ALL_STUDENTS, { type: "MESSAGE", text }, "Aviso enviado a todos os alunos")}
-            />
-            <ClassroomGrid students={students} selectedId={drawerOpen ? selectedId : null} onOpen={openStudent} onToggleLock={toggleLock} />
-          </div>
-          <aside className="flex flex-col gap-4 xl:sticky xl:top-20">
-            {turma.active && (
-              <StudentScreenShare
-                turmaId={turma.id}
-                alunoId="aula"
-                requireFullScreen={false}
-                title="O meu ecrã para a turma"
-                idleText="Opcional: os alunos veem o seu ecrã enquanto o partilhar."
-                sharingText="Os alunos estão a ver o seu ecrã."
-              />
-            )}
-            <div className="flex h-[32rem] flex-col overflow-hidden rounded-xl border bg-card">
-              <TeacherChat
-                turmaId={turma.id}
-                students={students}
-                className="flex-1"
-                onIncoming={(m) => {
-                  if (m.alunoId && m.authorRole === "aluno") {
-                    toast.info(`Mensagem privada de ${m.authorName}`, { description: m.text })
-                  }
-                }}
-              />
-            </div>
-          </aside>
+        <main className="mx-auto w-full max-w-[1800px] p-4 lg:p-6">
+          <CommandBar
+            disabled={!turma.active || !commands.ready}
+            onLockAll={lockAll}
+            onSendLink={(url) => sendLink(ALL_STUDENTS, url)}
+            onSendMessage={(text) => void deliver(ALL_STUDENTS, { type: "MESSAGE", text }, "Aviso enviado a todos os alunos")}
+          />
+          <ClassroomGrid students={shown} selectedId={drawerOpen ? selectedId : null} onOpen={openStudent} onToggleLock={toggleLock} />
         </main>
         <StudentDrawer
           turmaId={turma.id}

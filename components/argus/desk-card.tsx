@@ -1,7 +1,6 @@
 "use client"
 
-import Image from "next/image"
-import { AlertTriangle, Eye, Lock, LockOpen, MonitorOff } from "lucide-react"
+import { AlertTriangle, Eye, Lock, LockOpen, MonitorCheck, MonitorOff, MonitorX } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import type { Student } from "@/lib/classroom-data"
@@ -72,20 +71,18 @@ export function DeskCard({ student, selected, onOpen, onToggleLock }: DeskCardPr
             </div>
           ) : (
             <>
-              <Image
-                src={student.screen || "/placeholder.svg"}
-                alt={`Prévia da tela de ${student.name}`}
-                fill
-                sizes="(min-width: 1536px) 18vw, (min-width: 1024px) 22vw, 45vw"
+              <div
                 className={cn(
-                  "object-cover object-top transition-transform duration-500 group-hover:scale-[1.03]",
+                  "flex size-full flex-col items-center justify-center gap-1.5",
+                  isAlert ? "text-destructive" : "text-primary",
                   student.locked && "blur-sm brightness-50",
                 )}
-              />
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 h-1/3 bg-gradient-to-b from-transparent via-white/5 to-transparent [animation:scan_4s_linear_infinite]"
-              />
+              >
+                {isAlert ? <MonitorX className="size-6" aria-hidden="true" /> : <MonitorCheck className="size-6" aria-hidden="true" />}
+                <span className="text-[11px] text-muted-foreground">
+                  {isAlert ? "Atenção" : student.sharing ? "Em modo exame · ecrã partilhado" : "Em modo exame"}
+                </span>
+              </div>
               {student.locked && (
                 <div className="absolute inset-0 flex items-center justify-center">
                   <span className="flex items-center gap-1.5 rounded-md bg-background/80 px-2 py-1 text-[11px] font-medium backdrop-blur">

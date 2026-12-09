@@ -50,8 +50,8 @@ export function CommandBar({ disabled, onLockAll, onSendLink, onSendMessage }: C
         <Input
           value={url}
           onChange={(e) => setUrl(e.target.value)}
-          placeholder="Link para abrir: escola.pt/prova"
-          aria-label="Link a abrir no navegador de todos os alunos"
+          placeholder="Link da prova: escola.pt/prova"
+          aria-label="Link a abrir na app de exame de todos os alunos"
           inputMode="url"
           autoComplete="off"
           className="h-8 w-60"

@@ -19,19 +19,17 @@ type ViewerState = "connecting" | "waiting" | "live" | "ended" | "failed"
 
 type TeacherScreenViewerProps = {
   turmaId: string
-  /** Canal de sinalização: o id do aluno, ou "aula" para ver o ecrã do professor. */
+  /** Canal de sinalização: o id do aluno. */
   alunoId: string
   alunoNome?: string
-  /** Textos para quando o vídeo não está a passar (por omissão, os do painel do professor). */
-  messages?: Partial<Record<Exclude<ViewerState, "live">, string>>
   /** Servidores ICE fixos. Por omissão vêm de /api/ice-servers (STUN + TURN configurado na Vercel). */
   iceServers?: RTCIceServer[]
   className?: string
 }
 
-const defaultMessages: Record<Exclude<ViewerState, "live">, string> = {
+const messages: Record<Exclude<ViewerState, "live">, string> = {
   connecting: "A ligar…",
-  waiting: "À espera que o aluno partilhe o ecrã.",
+  waiting: "À espera do ecrã da app do aluno.",
   ended: "O aluno parou a partilha.",
   failed: "Não foi possível ligar ao ecrã do aluno. Se estiverem em redes diferentes, é preciso um servidor TURN.",
 }
@@ -44,7 +42,6 @@ export function TeacherScreenViewer({
   turmaId,
   alunoId,
   alunoNome,
-  messages,
   iceServers,
   className,
 }: TeacherScreenViewerProps) {
@@ -179,7 +176,7 @@ export function TeacherScreenViewer({
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-muted p-4 text-center text-muted-foreground">
           <MonitorOff className="size-6" aria-hidden="true" />
           <p role="status" className="text-xs">
-            {{ ...defaultMessages, ...messages }[state as Exclude<ViewerState, "live">]}
+            {messages[state as Exclude<ViewerState, "live">]}
           </p>
           {state !== "connecting" && (
             <Button variant="outline" size="sm" onClick={() => requestRef.current()}>
