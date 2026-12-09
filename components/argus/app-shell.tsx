@@ -11,7 +11,7 @@ import { LoginScreen } from "@/components/argus/login-screen"
 import { Button, buttonVariants } from "@/components/ui/button"
 import type { Turma } from "@/lib/classroom-data"
 import { ensureMyRole, saveMyRole, type AccountRole } from "@/lib/classroom-db"
-import { createClient } from "@/utils/supabase/client"
+import { createClient, SUPABASE_CONFIG_ERROR } from "@/utils/supabase/client"
 
 /** Ecrãs do professor. */
 type TeacherView = "create" | "dashboard"
@@ -33,6 +33,10 @@ export function AppShell() {
 
   // Acompanha a sessão do Supabase (o login com Google volta a esta página via /auth/callback)
   useEffect(() => {
+    if (SUPABASE_CONFIG_ERROR) {
+      setReady(true)
+      return
+    }
     const supabase = createClient()
 
     function apply(session: Session | null) {
@@ -104,7 +108,21 @@ export function AppShell() {
   }
 
   let content: React.ReactNode
-  if (!ready) {
+  if (SUPABASE_CONFIG_ERROR) {
+    content = (
+      <main className="flex flex-1 flex-col items-center justify-center gap-8 p-6">
+        <BrandMark />
+        <section role="alert" className="flex w-full max-w-md flex-col gap-3 rounded-2xl border border-destructive/40 bg-card p-6 shadow-2xl shadow-black/20">
+          <h1 className="text-lg font-semibold tracking-tight">Supabase não configurado neste deploy</h1>
+          <p className="text-sm text-destructive">{SUPABASE_CONFIG_ERROR}</p>
+          <p className="text-sm text-muted-foreground">
+            Na Vercel, em Settings → Environment Variables, defina NEXT_PUBLIC_SUPABASE_URL e
+            NEXT_PUBLIC_SUPABASE_ANON_KEY para Production e Preview, e faça um novo deploy.
+          </p>
+        </section>
+      </main>
+    )
+  } else if (!ready) {
     content = null
   } else if (!user) {
     content = <LoginScreen />
