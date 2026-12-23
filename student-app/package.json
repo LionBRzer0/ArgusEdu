@@ -54,5 +54,8 @@
       "shortcutName": "ArgusEdu Aluno"
     },
     "publish": null
+  },
+  "dependencies": {
+    "koffi": "^2.16.4"
   }
 }

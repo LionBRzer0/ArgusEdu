@@ -1,5 +1,6 @@
 import { BrowserWindow, globalShortcut, powerSaveBlocker, screen, type Display, type Input } from "electron"
 import type { LockdownReport } from "../shared/bridge"
+import { forceForeground, isForeground } from "./win-foreground"
 
 /**
  * Modo exame transparente: a janela fica em ecrã inteiro e o ecrã não adormece, mas NADA é imposto
@@ -51,6 +52,7 @@ export class Lockdown {
   private powerBlocker: number | null = null
   private covers: BrowserWindow[] = []
   private watchingDisplays = false
+  private holdTimer: ReturnType<typeof setInterval> | null = null
 
   constructor(private readonly getWindow: () => BrowserWindow | null) {}
 
@@ -97,6 +99,8 @@ export class Lockdown {
           // o Windows não deixa registar alguns atalhos; o regresso ao foco cobre o resto
         }
       }
+      // No Windows o globalShortcut não consegue Alt+Tab nem Win+D: se outra janela ficar à frente, volta logo
+      this.holdTimer = setInterval(() => this.keepInFront(), 300)
       this.coverOtherDisplays()
       if (!this.watchingDisplays) {
         this.watchingDisplays = true // `screen` só depois de a app estar pronta
@@ -105,6 +109,8 @@ export class Lockdown {
       }
       this.refocus()
     } else {
+      if (this.holdTimer) clearInterval(this.holdTimer)
+      this.holdTimer = null
       globalShortcut.unregisterAll()
       for (const cover of this.covers) if (!cover.isDestroyed()) cover.destroy()
       this.covers = []
@@ -127,6 +133,24 @@ export class Lockdown {
     win.show()
     win.moveTop()
     win.focus()
+    try {
+      forceForeground(win.getNativeWindowHandle()) // no Windows, focus() vindo de segundo plano é recusado
+    } catch (error) {
+      console.warn("Não foi possível trazer a janela para a frente", error)
+    }
+  }
+
+  /** Enquanto bloqueado: se a janela deixou de estar à frente, traz de volta. */
+  private keepInFront() {
+    const win = this.getWindow()
+    if (!this.hardLocked || !win || win.isDestroyed()) return
+    let front: boolean | null = null
+    try {
+      front = isForeground(win.getNativeWindowHandle())
+    } catch {
+      front = null
+    }
+    if (front === false || (front === null && !win.isFocused())) this.refocus()
   }
 
   private coverOtherDisplays() {
