@@ -8,9 +8,8 @@ const geistSans = Geist({ subsets: ['latin'], variable: '--font-geist-sans' })
 const geistMono = Geist_Mono({ subsets: ['latin'], variable: '--font-geist-mono' })
 
 export const metadata: Metadata = {
-  title: 'ArgusEdu — Monitoramento de Sala de Aula',
-  description: 'Painel de monitoramento em tempo real para laboratórios de informática.',
-  generator: 'v0.app',
+  title: 'ArgusEdu — Painel do Professor',
+  description: 'Crie sessões de prova e acompanhe em tempo real os alunos na app ArgusEdu.',
   icons: {
     icon: [
       {
@@ -41,7 +40,7 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="pt-BR" className={`dark ${geistSans.variable} ${geistMono.variable}`}>
+    <html lang="pt-PT" className={`dark ${geistSans.variable} ${geistMono.variable}`}>
       <body className="antialiased">
         {children}
         <Toaster position="bottom-left" />

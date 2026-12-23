@@ -1,7 +1,6 @@
 "use client"
 
-import Image from "next/image"
-import { AlertTriangle, Eye, Lock, LockOpen, MonitorOff } from "lucide-react"
+import { AlertTriangle, Eye, Lock, LockOpen, MonitorCheck, MonitorOff, MonitorX } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import type { Student } from "@/lib/classroom-data"
@@ -68,24 +67,22 @@ export function DeskCard({ student, selected, onOpen, onToggleLock }: DeskCardPr
           {isOffline ? (
             <div className="flex size-full flex-col items-center justify-center gap-1.5 text-muted-foreground">
               <MonitorOff className="size-5" aria-hidden="true" />
-              <span className="text-[11px]">Sem sinal</span>
+              <span className="text-[11px]">{student.alertReason ?? "Sem sinal"}</span>
             </div>
           ) : (
             <>
-              <Image
-                src={student.screen || "/placeholder.svg"}
-                alt={`Prévia da tela de ${student.name}`}
-                fill
-                sizes="(min-width: 1536px) 18vw, (min-width: 1024px) 22vw, 45vw"
+              <div
                 className={cn(
-                  "object-cover object-top transition-transform duration-500 group-hover:scale-[1.03]",
+                  "flex size-full flex-col items-center justify-center gap-1.5",
+                  isAlert ? "text-destructive" : "text-primary",
                   student.locked && "blur-sm brightness-50",
                 )}
-              />
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 h-1/3 bg-gradient-to-b from-transparent via-white/5 to-transparent [animation:scan_4s_linear_infinite]"
-              />
+              >
+                {isAlert ? <MonitorX className="size-6" aria-hidden="true" /> : <MonitorCheck className="size-6" aria-hidden="true" />}
+                <span className="text-[11px] text-muted-foreground">
+                  {isAlert ? "Atenção" : student.sharing ? "Em modo exame · ecrã partilhado" : "Em modo exame"}
+                </span>
+              </div>
               {student.locked && (
                 <div className="absolute inset-0 flex items-center justify-center">
                   <span className="flex items-center gap-1.5 rounded-md bg-background/80 px-2 py-1 text-[11px] font-medium backdrop-blur">
@@ -106,6 +103,12 @@ export function DeskCard({ student, selected, onOpen, onToggleLock }: DeskCardPr
           </span>
         </div>
 
+        {student.notice && (
+          <div className="flex items-center gap-1.5 border-b border-amber-500/30 bg-amber-500/15 px-2 py-1 text-[11px] font-medium text-amber-200">
+            <AlertTriangle className="size-3 shrink-0" aria-hidden="true" />
+            <span className="truncate" title="Abra o aluno para marcar como visto">{student.notice}</span>
+          </div>
+        )}
         <div className="flex flex-col gap-1 px-3 pt-2.5">
           <div className="flex items-center gap-2">
             <StatusDot status={student.status} />

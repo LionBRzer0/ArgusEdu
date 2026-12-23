@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server'
+import { NextResponse, type NextRequest } from 'next/server'
 import { createClient } from '@/utils/supabase/server'
 
 /**
@@ -22,11 +22,14 @@ const STUN: RTCIceServer[] = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stu
 
 export const dynamic = 'force-dynamic'
 
-export async function GET() {
-  // Só utilizadores com sessão iniciada recebem credenciais TURN (evita abuso da quota)
+export async function GET(request: NextRequest) {
+  // Só utilizadores com sessão iniciada recebem credenciais TURN (evita abuso da quota).
+  // O painel usa os cookies; a app desktop do aluno envia o token em `Authorization: Bearer ...`.
   try {
     const supabase = await createClient()
-    const { data } = await supabase.auth.getUser()
+    const header = request.headers.get('authorization')
+    const token = header?.startsWith('Bearer ') ? header.slice(7) : undefined
+    const { data } = await supabase.auth.getUser(token)
     if (!data.user) return NextResponse.json({ iceServers: STUN, turn: false }, { status: 401 })
   } catch {
     return NextResponse.json({ iceServers: STUN, turn: false })

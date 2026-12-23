@@ -33,7 +33,17 @@ function formatDuration(totalSeconds: number) {
   return [h, m, s].map((n) => String(n).padStart(2, "0")).join(":")
 }
 
-function RoomCode({ code, label = "Código da sala", className }: { code: string; label?: string; className?: string }) {
+function RoomCode({
+  code,
+  label = "Código da sala",
+  title,
+  className,
+}: {
+  code: string
+  label?: string
+  title?: string
+  className?: string
+}) {
   async function copy() {
     try {
       await navigator.clipboard.writeText(code)
@@ -48,6 +58,7 @@ function RoomCode({ code, label = "Código da sala", className }: { code: string
       type="button"
       onClick={copy}
       aria-label={`${label} ${code}. Clique para copiar`}
+      title={title}
       className={cn("flex items-center gap-2.5 rounded-lg border bg-card px-3 py-1.5 text-left transition-colors hover:border-primary/40", className)}
     >
       <span className="flex flex-col leading-tight">

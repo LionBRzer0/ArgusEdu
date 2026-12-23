@@ -1,0 +1,59 @@
+# ArgusEdu
+
+Supervisão de provas em laboratório, em dois módulos ligados ao mesmo Supabase:
+
+| Módulo | Pasta | Quem usa | O que faz |
+| --- | --- | --- | --- |
+| Painel do professor | raiz (Next.js, Vercel) | Professor | Cria sessões, mostra código/QR, vê o estado e o ecrã dos alunos em tempo real, envia avisos e o link da prova, bloqueia ecrãs e encerra a sessão. |
+| App do aluno | `student-app/` (Electron, Windows) | Aluno | Login Google, código da sala, consentimento, modo exame em ecrã inteiro, batimento + foco para o painel, partilha do ecrã. O aluno sai quando quiser e o professor é avisado. |
+
+## 1. Supabase
+
+1. Execute no SQL Editor, por esta ordem: `utils/supabase/schema.sql`, `entrada-alunos.sql`, `comandos.sql`, `foco-alunos.sql`, `papeis-chat.sql`, `corrige-criar-turma.sql`, `app-desktop.sql` (opcional: `realtime-privado.sql`, recomendado com alunos reais).
+2. Authentication → URL Configuration → Redirect URLs, acrescente:
+   - `https://<o-seu-painel>.vercel.app/auth/callback` e `http://localhost:3000/auth/callback` (painel)
+   - `http://127.0.0.1:47615/auth/callback` (app do aluno)
+
+## 2. Painel do professor
+
+`.env.local`:
+
+```
+NEXT_PUBLIC_SUPABASE_URL=https://xxxx.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=...
+# opcionais
+NEXT_PUBLIC_REALTIME_PRIVATE=true          # depois de executar realtime-privado.sql
+NEXT_PUBLIC_STUDENT_APP_URL=https://...    # onde os alunos descarregam o .exe
+METERED_DOMAIN=... / METERED_API_KEY=...   # TURN para o ecrã ao vivo entre redes diferentes
+```
+
+```
+pnpm install
+pnpm dev
+```
+
+## 3. App do aluno (Windows)
+
+Configuração em `student-app/.env` (ver `student-app/.env.example`). Sem esse ficheiro, o build usa os `NEXT_PUBLIC_*` do `.env.local` do painel.
+
+```
+pnpm student:install      # uma vez
+pnpm student:dev          # corre a app
+pnpm student:build:win    # gera o instalador e o .exe portátil em student-app/release/
+```
+
+O `.exe` portátil compila em Windows ou Linux (testado no Linux).
+
+### Modo exame transparente (não é spyware)
+
+- **Consentimento antes de entrar:** o aluno vê o que é partilhado (o ecrã inteiro ao vivo, se está na janela da prova, se está ligado, nome e email), com quem (os professores da turma) e como sair. Só entra se aceitar. Nada é gravado; câmara, microfone, ficheiros e teclado não são usados.
+- **Sempre visível:** «O professor está a ver o seu ecrã» com um ponto vermelho enquanto transmite.
+- **O aluno controla:** «Parar partilha» / «Partilhar ecrã», «Sair do bloqueio» no ecrã de bloqueio e «Sair da supervisão» sempre visível (fechar a janela faz o mesmo, com confirmação). Funciona sem rede e sem código.
+- **O professor é avisado, não manda:** o cartão mostra «Sem partilha de ecrã», «Saiu do ecrã de bloqueio» ou «Saiu da supervisão» (com notificação). Sem rede, mostra «Sem sinal da app» ao fim de ~35 s.
+- **Ao sair, para tudo:** a captura do ecrã termina, os canais fecham e o batimento para. Um batimento atrasado não volta a pôr o aluno online.
+- Ecrã inteiro e o ecrã não adormece; fora do bloqueio não há kiosk, «sempre por cima», atalhos do sistema bloqueados nem roubo de foco. Só F5, Ctrl+R e as ferramentas de programador ficam desligadas (perdiam o estado da prova).
+- **Quando o professor bloqueia o ecrã, o bloqueio é a sério:** kiosk por cima de tudo, outros monitores tapados, Alt+Tab, Win+D e afins engolidos e a janela volta à frente se perder o foco. A saída fácil está no próprio ecrã de bloqueio: «Sair do bloqueio» (liberta logo e avisa o professor) e «Sair da supervisão». Ctrl+Alt+Del e Win+L não dá para bloquear a partir de uma app.
+- O aviso de saída fica no cartão do aluno até o professor o abrir, e a notificação só fecha quando o professor a fecha.
+- Se o aluno sair sem rede, a app não diz que o professor foi avisado: guarda o aviso e envia-o quando a ligação voltar.
+- A página da prova só navega dentro do site do link enviado pelo professor (com os seus subdomínios, ex.: docs.google.com e accounts.google.com). Para permitir outro site (ex.: o login da Microsoft), envie também esse link.
+- Encerrar a sessão ou desbloquear só vale quando a **base de dados** o confirma; uma mensagem de Realtime falsificada não chega.
