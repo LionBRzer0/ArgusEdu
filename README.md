@@ -36,7 +36,7 @@ pnpm dev
 - **Sem fim marcado:** de 45 em 45 minutos o painel pergunta se quer encerrar. Com o painel fechado ninguém responde e a sessão continua aberta.
 - **Bloquear IA:** os sites de IA não abrem na app do aluno; se ele abrir uma ferramenta no PC, o professor recebe só o nome dela.
 - **Registo:** entradas, saídas, avisos e pedidos de ajuda ficam em `eventos`, só para os professores da turma, e são apagados ao fim de 30 dias.
-- **`/descarregar`:** página para enviar aos alunos. Usa o ficheiro `ArgusEdu-Aluno.exe` da última Release do GitHub: para publicar uma versão nova basta criar uma Release com um ficheiro com esse nome.
+- **`/descarregar`:** página para enviar aos alunos. Usa o ficheiro `ArgusEdu-Aluno.exe` da última Release do GitHub: para publicar uma versão nova basta mudar `version` em `student-app/package.json` e integrar no `main` (`.github/workflows/publicar-app-aluno.yml` gera e publica o ficheiro).
 
 ## 3. App do aluno (Windows)
 
