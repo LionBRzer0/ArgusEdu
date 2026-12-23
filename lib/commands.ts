@@ -13,6 +13,7 @@ export type Command =
   | { type: "MESSAGE"; text: string } // aviso visível no ecrã do aluno
   | { type: "END_SESSION" } // sessão terminada: o aluno para de partilhar e sai da sala
   | { type: "REMOVE_STUDENT" } // aluno removido da sala
+  | { type: "SESSION_UPDATED" } // mudou o tempo, o bloqueio de IA ou a calculadora: a app faz logo um batimento
 
 export type CommandEnvelope = { to: string; command: Command }
 
@@ -54,6 +55,7 @@ export function parseEnvelope(payload: unknown): CommandEnvelope | null {
     case "UNLOCK_SCREEN":
     case "END_SESSION":
     case "REMOVE_STUDENT":
+    case "SESSION_UPDATED":
       return { to, command: { type: c.type } }
     case "NAVIGATE_TO": {
       const url = typeof c.url === "string" ? safeUrl(c.url) : null
