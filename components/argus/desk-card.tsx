@@ -1,151 +1,110 @@
 "use client"
 
-import Image from "next/image"
-import { AlertTriangle, Eye, Lock, LockOpen, MonitorOff } from "lucide-react"
+import { AlertTriangle, BotOff, Hand, Lock, LockOpen, MessageCircle, MonitorCheck, MonitorOff } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import type { Student } from "@/lib/classroom-data"
 import { cn } from "@/lib/utils"
 
-type DeskCardProps = {
-  student: Student
-  selected: boolean
-  onOpen: () => void
-  onToggleLock: () => void
-}
-
-const statusLabel = {
-  online: "Online",
-  alert: "Alerta",
-  offline: "Offline",
-} as const
+const statusLabel = { online: "Ligado", alert: "Atenção", offline: "Desligado" } as const
 
 export function StatusDot({ status, className }: { status: Student["status"]; className?: string }) {
   return (
-    <span className={cn("relative flex size-2", className)}>
-      {status !== "offline" && (
-        <span
-          className={cn(
-            "absolute inline-flex size-full animate-ping rounded-full opacity-50",
-            status === "alert" ? "bg-destructive" : "bg-primary",
-          )}
-        />
+    <span
+      className={cn(
+        "inline-flex size-2.5 shrink-0 rounded-full",
+        status === "online" && "bg-primary",
+        status === "alert" && "bg-destructive",
+        status === "offline" && "border-2 border-muted-foreground/60",
+        className,
       )}
-      <span
-        className={cn(
-          "relative inline-flex size-2 rounded-full",
-          status === "online" && "bg-primary",
-          status === "alert" && "bg-destructive",
-          status === "offline" && "bg-muted-foreground/50",
-        )}
-      />
+    >
       <span className="sr-only">{statusLabel[status]}</span>
     </span>
   )
 }
 
-export function DeskCard({ student, selected, onOpen, onToggleLock }: DeskCardProps) {
-  const isOffline = student.status === "offline"
-  const isAlert = student.status === "alert"
+/** O que o professor precisa de saber deste aluno, numa linha. */
+function describe(student: Student) {
+  if (student.aiTool) return { icon: BotOff, text: `IA aberta: ${student.aiTool}`, tone: "text-destructive" }
+  if (student.status === "alert") return { icon: AlertTriangle, text: student.alertReason ?? "Atenção", tone: "text-destructive" }
+  if (student.status === "offline") return { icon: MonitorOff, text: student.alertReason ?? "Desligado", tone: "text-muted-foreground" }
+  if (student.locked) return { icon: Lock, text: "Ecrã bloqueado", tone: "text-muted-foreground" }
+  return { icon: MonitorCheck, text: student.sharing ? "Na app, a partilhar o ecrã" : "Na app", tone: "text-muted-foreground" }
+}
+
+type DeskCardProps = {
+  student: Student
+  selected: boolean
+  unread: number
+  onOpen: () => void
+  onToggleLock: () => void
+}
+
+export function DeskCard({ student, selected, unread, onOpen, onToggleLock }: DeskCardProps) {
+  const offline = student.status === "offline"
+  const { icon: Icon, text, tone } = describe(student)
 
   return (
     <article
       className={cn(
-        "group relative flex flex-col overflow-hidden rounded-xl border bg-card transition-all",
-        "hover:border-foreground/20 hover:shadow-lg hover:shadow-black/30",
-        isAlert && "border-destructive/50 shadow-lg shadow-destructive/10 hover:border-destructive/70",
+        "relative flex min-h-32 flex-col rounded-xl border bg-card transition-colors hover:border-foreground/30",
+        student.status === "alert" && "border-destructive/60 bg-destructive/10 hover:border-destructive",
+        student.handRaisedAt && "border-warning/70 bg-warning/10 hover:border-warning",
+        offline && "bg-transparent",
         selected && "ring-2 ring-primary",
-        isOffline && "opacity-60",
       )}
     >
       <button
         type="button"
         onClick={onOpen}
-        className="flex flex-col text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-        aria-label={`Abrir detalhes de ${student.name}, mesa ${student.desk}, status ${statusLabel[student.status]}`}
+        className="flex flex-1 flex-col gap-1.5 rounded-xl p-4 pb-2 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
       >
-        <div className="relative aspect-video w-full overflow-hidden border-b bg-muted">
-          {isOffline ? (
-            <div className="flex size-full flex-col items-center justify-center gap-1.5 text-muted-foreground">
-              <MonitorOff className="size-5" aria-hidden="true" />
-              <span className="text-[11px]">Sem sinal</span>
-            </div>
-          ) : (
-            <>
-              <Image
-                src={student.screen || "/placeholder.svg"}
-                alt={`Prévia da tela de ${student.name}`}
-                fill
-                sizes="(min-width: 1536px) 18vw, (min-width: 1024px) 22vw, 45vw"
-                className={cn(
-                  "object-cover object-top transition-transform duration-500 group-hover:scale-[1.03]",
-                  student.locked && "blur-sm brightness-50",
-                )}
-              />
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 h-1/3 bg-gradient-to-b from-transparent via-white/5 to-transparent [animation:scan_4s_linear_infinite]"
-              />
-              {student.locked && (
-                <div className="absolute inset-0 flex items-center justify-center">
-                  <span className="flex items-center gap-1.5 rounded-md bg-background/80 px-2 py-1 text-[11px] font-medium backdrop-blur">
-                    <Lock className="size-3" aria-hidden="true" /> Bloqueado
-                  </span>
-                </div>
-              )}
-              {isAlert && !student.locked && (
-                <div className="absolute inset-x-0 bottom-0 flex items-center gap-1.5 bg-destructive/90 px-2 py-1 text-[11px] font-medium text-white">
-                  <AlertTriangle className="size-3 shrink-0" aria-hidden="true" />
-                  <span className="truncate">{student.alertReason}</span>
-                </div>
-              )}
-            </>
-          )}
-          <span className="absolute top-1.5 left-1.5 rounded bg-background/80 px-1.5 py-0.5 font-mono text-[10px] font-medium backdrop-blur">
-            {student.desk}
+        <span className="flex items-center gap-2">
+          <StatusDot status={student.status} />
+          <span className={cn("truncate font-medium", offline && "text-muted-foreground")}>{student.name}</span>
+        </span>
+        <span className={cn("flex items-start gap-1.5 text-xs", tone)}>
+          <Icon className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+          <span className="line-clamp-2">{text}</span>
+        </span>
+        {student.notice && !student.aiTool && (
+          <span className="flex items-start gap-1.5 text-xs text-warning" title="Abra o aluno para marcar como visto">
+            <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+            <span className="line-clamp-2">{student.notice}</span>
           </span>
-        </div>
-
-        <div className="flex flex-col gap-1 px-3 pt-2.5">
-          <div className="flex items-center gap-2">
-            <StatusDot status={student.status} />
-            <h3 className="truncate text-sm font-medium">{student.name}</h3>
-          </div>
-          <p className="truncate font-mono text-[11px] text-muted-foreground" title={student.activeWindow}>
-            {student.activeWindow}
-          </p>
-        </div>
+        )}
       </button>
-
-      <div className="flex items-center justify-end gap-1 px-2 pt-1 pb-2">
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button variant="ghost" size="icon-sm" onClick={onOpen} disabled={isOffline} aria-label={`Ver tela de ${student.name}`}>
-                <Eye />
-              </Button>
-            }
-          />
-          <TooltipContent>Ver tela</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                onClick={onToggleLock}
-                disabled={isOffline}
-                aria-pressed={student.locked}
-                aria-label={student.locked ? `Desbloquear ${student.name}` : `Bloquear ${student.name}`}
-                className={cn(student.locked && "text-destructive hover:text-destructive")}
-              >
-                {student.locked ? <Lock /> : <LockOpen />}
-              </Button>
-            }
-          />
-          <TooltipContent>{student.locked ? "Desbloquear" : "Bloquear"}</TooltipContent>
-        </Tooltip>
+      <div className="flex min-h-9 items-center gap-2 px-4 pb-2">
+        <span className="font-mono text-xs text-muted-foreground">{student.desk}</span>
+        {student.handRaisedAt && (
+          <span className="flex items-center gap-1 text-xs font-medium text-warning"><Hand className="size-3.5" aria-hidden="true" />Pede ajuda</span>
+        )}
+        {unread > 0 && (
+          <span className="flex items-center gap-1 text-xs font-medium text-primary">
+            <MessageCircle className="size-3.5" aria-hidden="true" />
+            {unread} {unread === 1 ? "nova" : "novas"}
+          </span>
+        )}
+        {!offline && (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={onToggleLock}
+                  aria-pressed={student.locked}
+                  aria-label={student.locked ? `Desbloquear o ecrã de ${student.name}` : `Bloquear o ecrã de ${student.name}`}
+                  className={cn("-mr-2 ml-auto text-muted-foreground", student.locked && "text-primary")}
+                >
+                  {student.locked ? <Lock /> : <LockOpen />}
+                </Button>
+              }
+            />
+            <TooltipContent>{student.locked ? "Desbloquear ecrã" : "Bloquear ecrã"}</TooltipContent>
+          </Tooltip>
+        )}
       </div>
     </article>
   )

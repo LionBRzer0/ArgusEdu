@@ -1,0 +1,71 @@
+{
+  "name": "argusedu-student",
+  "productName": "ArgusEdu Aluno",
+  "version": "1.1.0",
+  "description": "App desktop do aluno ArgusEdu: modo exame ligado ao painel do professor.",
+  "private": true,
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit",
+    "dev": "node build.mjs && electron .",
+    "dist:win": "node build.mjs --production && electron-builder --win nsis portable",
+    "dist:dir": "node build.mjs --production && electron-builder --dir"
+  },
+  "devDependencies": {
+    "@supabase/supabase-js": "^2.120.0",
+    "@types/node": "^24.19.4",
+    "electron": "^45.6.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "typescript": "5.7.3"
+  },
+  "build": {
+    "appId": "pt.argusedu.student",
+    "productName": "ArgusEdu Aluno",
+    "directories": {
+      "output": "release",
+      "buildResources": "build-resources"
+    },
+    "files": [
+      "dist/**/*",
+      "package.json",
+      "!node_modules/koffi/build/koffi/!(win32_x64)/**",
+      "!node_modules/koffi/{src,doc,vendor}/**"
+    ],
+    "protocols": [
+      {
+        "name": "ArgusEdu",
+        "schemes": [
+          "argusedu"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "artifactName": "ArgusEdu-Aluno-${version}-${arch}.${ext}",
+      "icon": "build-resources/icon.ico"
+    },
+    "portable": {
+      "artifactName": "ArgusEdu-Aluno.${ext}",
+      "splashImage": "build-resources/splash.bmp"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "shortcutName": "ArgusEdu Aluno"
+    },
+    "publish": null,
+    "electronLanguages": [
+      "pt-PT",
+      "pt-BR",
+      "en-US"
+    ]
+  },
+  "dependencies": {
+    "koffi": "^2.16.4"
+  }
+}
