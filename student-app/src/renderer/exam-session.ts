@@ -1,13 +1,13 @@
 import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js"
 import type { StudentSession } from "@/lib/classroom-data"
 import {
-  fetchPrivateMessages,
+  fetchMyConversation,
   leaveLock,
   leaveSupervision,
   raiseHand,
   rowToPrivateMessage,
   sendHeartbeat,
-  sendPrivateMessage,
+  askTeacher,
   type HeartbeatResult,
   type PrivateMessage,
   type PrivateMessageRow,
@@ -133,7 +133,7 @@ export class ExamSession {
 
   /** Pergunta privada: só os professores da turma a leem. */
   async ask(text: string) {
-    this.addMessages([await sendPrivateMessage(this.supabase, this.info.turmaId, this.info.studentId, text)])
+    this.addMessages([await askTeacher(this.supabase, this.info.turmaId, this.info.studentId, text)])
   }
 
   /** O aluno sai do ecrã de bloqueio sozinho: desbloqueia na hora e o professor recebe um alerta. */
@@ -314,7 +314,7 @@ export class ExamSession {
     if (this.finished) return
     const load = () => {
       if (this.finished) return
-      fetchPrivateMessages(this.supabase, this.info.studentId, since)
+      fetchMyConversation(this.supabase, this.info.studentId, since)
         .then((messages) => this.addMessages(messages))
         .catch((error) => console.warn("Não foi possível ler a conversa", error))
     }

@@ -479,7 +479,7 @@ export function rowToPrivateMessage(row: PrivateMessageRow): PrivateMessage {
 }
 
 /** Conversa privada do aluno com os professores, desde o início desta sessão. */
-export async function fetchPrivateMessages(supabase: Client, studentId: string, since: string | null): Promise<PrivateMessage[]> {
+export async function fetchMyConversation(supabase: Client, studentId: string, since: string | null): Promise<PrivateMessage[]> {
   let query = supabase.from("mensagens").select("id, texto, autor_papel, autor_nome, created_at").eq("aluno_id", studentId)
   if (since) query = query.gte("created_at", since)
   const { data, error } = await query.order("created_at", { ascending: false }).limit(100)
@@ -488,7 +488,7 @@ export async function fetchPrivateMessages(supabase: Client, studentId: string, 
 }
 
 /** Pergunta privada do aluno aos professores (o autor é preenchido pela base de dados). */
-export async function sendPrivateMessage(supabase: Client, turmaId: string, studentId: string, text: string): Promise<PrivateMessage> {
+export async function askTeacher(supabase: Client, turmaId: string, studentId: string, text: string): Promise<PrivateMessage> {
   const { data, error } = await supabase
     .from("mensagens")
     .insert({ turma_id: turmaId, aluno_id: studentId, texto: text })
