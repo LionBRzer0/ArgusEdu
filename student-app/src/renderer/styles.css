@@ -54,3 +54,4 @@ input.code:focus { outline: 2px solid rgba(52, 211, 153, 0.5); }
 .lock { position: fixed; inset: 0; z-index: 50; background: rgba(9, 9, 11, 0.97); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; }
 .lock h2 { margin: 0; font-size: 28px; }
 .hidden { display: none !important; }
+.stack { display: flex; flex-direction: column; gap: 16px; }

@@ -118,7 +118,7 @@ function showError(message: string) {
 
 function showJoin(notice?: string, error?: string) {
   const code = pendingCode || localStorage.getItem(LAST_CODE_KEY) || ""
-  screen(`<form id="join" style="display:flex;flex-direction:column;gap:16px">
+  screen(`<form id="join" class="stack">
       <h1>Entrar numa prova</h1>
       <p class="muted">Sessão iniciada como ${esc(session?.user.email ?? "")}. Escreva o código que o professor mostrou.</p>
       ${notice ? `<p class="notice" role="status">${esc(notice)}</p>` : ""}
