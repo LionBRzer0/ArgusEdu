@@ -51,6 +51,9 @@ O `.exe` portátil compila em Windows ou Linux (testado no Linux).
 - **O aluno controla:** «Parar partilha» / «Partilhar ecrã», «Sair do bloqueio» no ecrã de bloqueio e «Sair da supervisão» sempre visível (fechar a janela faz o mesmo, com confirmação). Funciona sem rede e sem código.
 - **O professor é avisado, não manda:** o cartão mostra «Sem partilha de ecrã», «Saiu do ecrã de bloqueio» ou «Saiu da supervisão» (com notificação). Sem rede, mostra «Sem sinal da app» ao fim de ~35 s.
 - **Ao sair, para tudo:** a captura do ecrã termina, os canais fecham e o batimento para. Um batimento atrasado não volta a pôr o aluno online.
-- Ecrã inteiro e o ecrã não adormece; não há kiosk, «sempre por cima», atalhos do sistema bloqueados nem roubo de foco. Só F5, Ctrl+R e as ferramentas de programador ficam desligadas (perdiam o estado da prova).
+- Ecrã inteiro e o ecrã não adormece; fora do bloqueio não há kiosk, «sempre por cima», atalhos do sistema bloqueados nem roubo de foco. Só F5, Ctrl+R e as ferramentas de programador ficam desligadas (perdiam o estado da prova).
+- **Quando o professor bloqueia o ecrã, o bloqueio é a sério:** kiosk por cima de tudo, outros monitores tapados, Alt+Tab, Win+D e afins engolidos e a janela volta à frente se perder o foco. A saída fácil está no próprio ecrã de bloqueio: «Sair do bloqueio» (liberta logo e avisa o professor) e «Sair da supervisão». Ctrl+Alt+Del e Win+L não dá para bloquear a partir de uma app.
+- O aviso de saída fica no cartão do aluno até o professor o abrir, e a notificação só fecha quando o professor a fecha.
+- Se o aluno sair sem rede, a app não diz que o professor foi avisado: guarda o aviso e envia-o quando a ligação voltar.
 - A página da prova só navega dentro do site do link enviado pelo professor (com os seus subdomínios, ex.: docs.google.com e accounts.google.com). Para permitir outro site (ex.: o login da Microsoft), envie também esse link.
 - Encerrar a sessão ou desbloquear só vale quando a **base de dados** o confirma; uma mensagem de Realtime falsificada não chega.

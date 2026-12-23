@@ -34,6 +34,8 @@ export type Student = {
   activeWindow: string
   locked: boolean
   alertReason?: string
+  /** Aviso que fica no cartão até o professor o abrir (ex.: «Saiu do ecrã de bloqueio · 10:34»). */
+  notice?: string
   /** A app do aluno está a enviar o ecrã. */
   sharing: boolean
   /** Último batimento (heartbeat) enviado pela app desktop do aluno. */

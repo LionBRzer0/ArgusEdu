@@ -57,6 +57,9 @@ type DashboardProps = {
   onDeleted: () => void
 }
 
+/** Motivo gravado por `sair_do_bloqueio` (utils/supabase/app-desktop.sql). */
+const LEFT_LOCK_REASON = "Saiu do ecrã de bloqueio"
+
 export function Dashboard({ turmaId, onCreate, onBack, onDeleted }: DashboardProps) {
   const supabase = useMemo(() => createClient(), [])
   const [phase, setPhase] = useState<Phase>("loading")
@@ -85,9 +88,16 @@ export function Dashboard({ turmaId, onCreate, onBack, onDeleted }: DashboardPro
     const id = setInterval(() => setNow(Date.now()), 5000)
     return () => clearInterval(id)
   }, [])
+  // Avisos de saída (do bloqueio ou da supervisão): ficam no cartão até o professor abrir o aluno,
+  // porque o motivo na base de dados é substituído no batimento seguinte.
+  const [notices, setNotices] = useState<Record<string, string>>({})
   const shown = useMemo(
-    () => students.map((s) => (isStale(s, now) ? { ...s, status: "alert" as const, alertReason: STALE_REASON } : s)),
-    [students, now],
+    () =>
+      students.map((s) => {
+        const withNotice = notices[s.id] ? { ...s, notice: notices[s.id] } : s
+        return isStale(s, now) ? { ...withNotice, status: "alert" as const, alertReason: STALE_REASON } : withNotice
+      }),
+    [students, now, notices],
   )
   const staleIds = shown.filter((s) => s.alertReason === STALE_REASON).map((s) => s.id).join(",")
   const warnedStale = useRef(new Set<string>())
@@ -166,9 +176,14 @@ export function Dashboard({ turmaId, onCreate, onBack, onDeleted }: DashboardPro
             (previous.status !== incoming.status || previous.alertReason !== incoming.alertReason)
           ) {
             const time = new Date().toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" })
+            const description = `${incoming.alertReason ?? "Alerta"} · ${time}`
+            const left = leftSupervision || incoming.alertReason === LEFT_LOCK_REASON
+            if (left) setNotices((prev) => ({ ...prev, [incoming.id]: description }))
             toast.warning(`${incoming.name} (${incoming.desk})`, {
-              description: `${incoming.alertReason ?? "Alerta"} · ${time}`,
-              duration: 10000,
+              description,
+              // Saídas ficam até o professor fechar o aviso
+              duration: left ? Infinity : 10000,
+              closeButton: left,
             })
           }
           setStudents((prev) =>
@@ -225,6 +240,12 @@ export function Dashboard({ turmaId, onCreate, onBack, onDeleted }: DashboardPro
   }
 
   function openStudent(id: string) {
+    setNotices((prev) => {
+      if (!prev[id]) return prev
+      const next = { ...prev }
+      delete next[id]
+      return next
+    })
     setSelectedId(id)
     setDrawerOpen(true)
   }

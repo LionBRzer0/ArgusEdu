@@ -107,8 +107,15 @@ function createWindow() {
   // Foco: o professor é avisado se o aluno sair da janela de exame (a app não o impede)
   const sendFocus = (focused: boolean) => win?.webContents.send(IPC.focusChanged, focused)
   win.on("focus", () => sendFocus(true))
-  win.on("blur", () => sendFocus(false))
-  win.on("minimize", () => sendFocus(false))
+  win.on("blur", () => {
+    sendFocus(false)
+    // Só com o ecrã bloqueado pelo professor: volta logo à frente
+    if (lockdown.hardLocked) setTimeout(() => lockdown.refocus(), 150)
+  })
+  win.on("minimize", () => {
+    sendFocus(false)
+    if (lockdown.hardLocked) setTimeout(() => lockdown.refocus(), 150)
+  })
   win.on("restore", () => win?.isFocused() && sendFocus(true))
   win.on("resize", layoutExamView)
   // Fechar a janela durante a prova = pedir para sair da supervisão (a interface confirma e avisa o professor)
@@ -236,6 +243,11 @@ ipcMain.handle(IPC.lockdown, (event, active: boolean) => {
   allowedSites.clear()
   layoutExamView()
   return lockdown.disable()
+})
+
+ipcMain.handle(IPC.hardLock, (event, on: boolean) => {
+  if (!fromMainWindow(event)) return false
+  return lockdown.setHardLock(Boolean(on))
 })
 
 ipcMain.handle(IPC.isFocused, () => Boolean(win?.isFocused() && !win.isMinimized()))

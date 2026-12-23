@@ -1,6 +1,6 @@
 import { createClient, type Session } from "@supabase/supabase-js"
 import type { StudentSession } from "@/lib/classroom-data"
-import { fetchMyRole, joinTurma, saveMyRole } from "@/lib/classroom-db"
+import { fetchMyRole, joinTurma, leaveSupervision, saveMyRole } from "@/lib/classroom-db"
 import { OAUTH_REDIRECT_URL, type ArgusBridge } from "../shared/bridge"
 import { ExamSession, type EndReason } from "./exam-session"
 
@@ -13,6 +13,8 @@ declare global {
 const bridge = window.argus
 const root = document.getElementById("app")!
 const LAST_CODE_KEY = "argus:ultimo-codigo"
+/** Turma de onde o aluno saiu sem rede: o aviso ao professor segue quando a ligação voltar. */
+const PENDING_LEAVE_KEY = "argusedu:saida-pendente"
 
 const configured = __SUPABASE_URL__.startsWith("http") && __SUPABASE_ANON_KEY__.length > 0
 const supabase = createClient(configured ? __SUPABASE_URL__ : "https://config-em-falta.supabase.co", __SUPABASE_ANON_KEY__ || "x", {
@@ -170,6 +172,8 @@ function showConsent(code: string) {
     button.textContent = "A entrar…"
     try {
       const joined = await joinTurma(supabase, code)
+      // Voltou a entrar na turma de onde saiu sem rede: esse aviso já não faz sentido
+      if (localStorage.getItem(PENDING_LEAVE_KEY) === joined.turmaId) localStorage.removeItem(PENDING_LEAVE_KEY)
       localStorage.setItem(LAST_CODE_KEY, code)
       pendingCode = ""
       await startExam(joined)
@@ -209,7 +213,7 @@ async function startExam(info: StudentSession) {
         <button type="button" id="unlock-self" class="btn-ghost">Sair do bloqueio</button>
         <button type="button" id="leave-from-lock" class="btn-leave">Sair da supervisão</button>
       </div>
-      <p class="muted small">O professor é avisado se sair.</p>
+      <p class="muted small">Enquanto o ecrã está bloqueado não dá para mudar de janela. Pode sair do bloqueio a qualquer momento: o professor é avisado.</p>
     </section>
     <section class="dialog hidden" id="leave-dialog" role="alertdialog" aria-labelledby="leave-title">
       <div class="card">
@@ -278,6 +282,7 @@ async function startExam(info: StudentSession) {
       if (next === locked) return
       locked = next
       $("#lock").classList.toggle("hidden", !locked)
+      void bridge.hardLock(locked)
       updateExamView()
     },
     onMessage(text) {
@@ -312,8 +317,10 @@ async function endExam(reason: EndReason) {
   exam = null
   cleanupExam?.()
   cleanupExam = null
-  if (reason === "left") {
-    await current?.leave() // para a transmissão já e avisa o professor (no máximo 3 s)
+  let notified = true
+  if (reason === "left" && current) {
+    notified = await current.leave() // para a transmissão já e avisa o professor (no máximo 3 s)
+    if (!notified) localStorage.setItem(PENDING_LEAVE_KEY, current.turmaId)
   } else {
     void current?.stop().catch((error) => console.warn("Erro ao fechar a sessão", error))
   }
@@ -324,8 +331,29 @@ async function endExam(reason: EndReason) {
       ? "O professor encerrou a sessão. Já pode fechar a app."
       : reason === "removed"
         ? "O professor removeu-o da sala."
-        : "Saiu da supervisão. A partilha do ecrã parou e o professor foi avisado.",
+        : notified
+          ? "Saiu da supervisão. A partilha do ecrã parou e o professor foi avisado."
+          : "Saiu da supervisão e a partilha do ecrã parou. Sem ligação ao servidor: o professor vê «sem sinal» e recebe o aviso de saída quando a internet voltar (mantenha a app aberta).",
   )
+}
+
+// ─── Aviso de saída pendente (saiu sem rede) ────────────────────────────────
+
+let flushingLeave = false
+async function flushPendingLeave() {
+  const turmaId = localStorage.getItem(PENDING_LEAVE_KEY)
+  if (!turmaId || !session || flushingLeave) return
+  flushingLeave = true
+  try {
+    await leaveSupervision(supabase, turmaId)
+    localStorage.removeItem(PENDING_LEAVE_KEY)
+    const notice = document.querySelector(".notice")
+    if (notice?.textContent?.includes("Sem ligação")) notice.textContent = "A ligação voltou: o professor já foi avisado de que saiu da supervisão."
+  } catch {
+    // ainda sem rede: tenta outra vez mais tarde
+  } finally {
+    flushingLeave = false
+  }
 }
 
 // ─── Arranque ───────────────────────────────────────────────────────────────
@@ -338,6 +366,7 @@ async function route() {
     if (role === "professor") return showWrongRole()
     if (!role) await saveMyRole(supabase, "aluno")
     showJoin()
+    void flushPendingLeave()
   } catch (err) {
     showError(errorMessage(err, "Não foi possível ler a conta. Verifique a ligação à internet."))
   }
@@ -346,6 +375,8 @@ async function route() {
 if (!configured) {
   showConfigMissing()
 } else {
+  window.addEventListener("online", () => void flushPendingLeave())
+  setInterval(() => void flushPendingLeave(), 15_000)
   let lastUserId: string | null | undefined
   supabase.auth.onAuthStateChange((_event, next) => {
     session = next

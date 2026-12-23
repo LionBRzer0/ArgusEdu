@@ -103,6 +103,12 @@ export function DeskCard({ student, selected, onOpen, onToggleLock }: DeskCardPr
           </span>
         </div>
 
+        {student.notice && (
+          <div className="flex items-center gap-1.5 border-b border-amber-500/30 bg-amber-500/15 px-2 py-1 text-[11px] font-medium text-amber-200">
+            <AlertTriangle className="size-3 shrink-0" aria-hidden="true" />
+            <span className="truncate" title="Abra o aluno para marcar como visto">{student.notice}</span>
+          </div>
+        )}
         <div className="flex flex-col gap-1 px-3 pt-2.5">
           <div className="flex items-center gap-2">
             <StatusDot status={student.status} />

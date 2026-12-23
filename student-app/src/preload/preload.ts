@@ -12,6 +12,7 @@ function listen<T>(channel: string, cb: (value: T) => void) {
 const bridge: ArgusBridge = {
   oauth: (authUrl) => ipcRenderer.invoke(IPC.oauth, authUrl),
   lockdown: (active) => ipcRenderer.invoke(IPC.lockdown, active),
+  hardLock: (on) => ipcRenderer.invoke(IPC.hardLock, on),
   onFocusChange: (cb) => listen<boolean>(IPC.focusChanged, cb),
   isFocused: () => ipcRenderer.invoke(IPC.isFocused),
   exam: {

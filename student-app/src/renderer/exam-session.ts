@@ -80,6 +80,10 @@ export class ExamSession {
     this.heartbeatTimer = setInterval(() => void this.beat(), HEARTBEAT_MS)
   }
 
+  get turmaId() {
+    return this.info.turmaId
+  }
+
   get sharing() {
     return this.screen.sharing
   }
@@ -99,14 +103,20 @@ export class ExamSession {
 
   /**
    * O aluno sai da supervisão: para já a transmissão e os batimentos e avisa o professor.
-   * Não espera mais de 3 s pela rede (sem ligação, o professor vê «sem sinal» ao fim de ~35 s).
+   * Não espera mais de 3 s pela rede. Devolve se o professor foi mesmo avisado (sem ligação, quem chama
+   * guarda o aviso para enviar quando a rede voltar; até lá o painel mostra «sem sinal» ao fim de ~35 s).
    */
-  async leave() {
-    const stopping = this.stop()
-    const notify = leaveSupervision(this.supabase, this.info.turmaId).catch((error) =>
-      console.warn("Não foi possível avisar o professor", error),
+  async leave(): Promise<boolean> {
+    const stopping = this.stop().catch((error) => console.warn("Erro ao fechar a sessão", error))
+    const notify = leaveSupervision(this.supabase, this.info.turmaId).then(
+      () => true,
+      (error) => {
+        console.warn("Não foi possível avisar o professor", error)
+        return false
+      },
     )
-    await Promise.race([Promise.all([stopping, notify]), new Promise((r) => setTimeout(r, 3000))])
+    const timeout = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 3000))
+    return Promise.race([Promise.all([stopping, notify]).then(([, notified]) => notified), timeout])
   }
 
   /** Para tudo sem libertar o ecrã (isso é com quem chamou). */

@@ -2,6 +2,7 @@
 export const IPC = {
   oauth: "argus:oauth",
   lockdown: "argus:lockdown",
+  hardLock: "argus:hard-lock",
   focusChanged: "argus:focus-changed",
   isFocused: "argus:is-focused",
   examOpen: "argus:exam-open",
@@ -30,6 +31,8 @@ export type ArgusBridge = {
   oauth: (authUrl: string) => Promise<OAuthResult>
   /** Liga/desliga o modo exame (ecrã inteiro, sem prender o aluno). */
   lockdown: (active: boolean) => Promise<LockdownReport>
+  /** Ecrã bloqueado pelo professor: prende a janela (sem Alt+Tab) até sair do bloqueio. */
+  hardLock: (on: boolean) => Promise<boolean>
   /** A janela de exame ganhou ou perdeu o foco do sistema operativo. */
   onFocusChange: (cb: (focused: boolean) => void) => () => void
   isFocused: () => Promise<boolean>
