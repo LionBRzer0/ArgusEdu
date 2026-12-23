@@ -49,5 +49,7 @@ O `.exe` portátil compila em Windows ou Linux (testado no Linux).
 - Janela em kiosk, por cima de tudo, sem barra de tarefas; outros monitores tapados a preto.
 - Atalhos intercetados enquanto o exame está ativo: Alt+Tab, Alt+F4, Alt+Esc, Ctrl+Esc, Win+D/E/R/S/Tab, F11, F12, Ctrl+R/W/Q/N/T, Ctrl+Shift+I, Print Screen.
 - Se a janela perder o foco ou for minimizada, volta à frente e o professor recebe um alerta.
+- A página da prova só navega dentro do site do link enviado pelo professor (com os seus subdomínios, ex.: docs.google.com e accounts.google.com). Para permitir outro site (ex.: o login da Microsoft), envie também esse link.
+- Sem rede há mais de 1 minuto, aparece «Sair com código do professor»: o professor escreve no computador do aluno o **código de saída** do painel (escondido até clicar).
 - A app não fecha nem sai do kiosk até a **base de dados** confirmar que a sessão foi encerrada (ou que o aluno foi removido). Uma mensagem de Realtime falsificada não chega.
 - **Não é possível bloquear a partir de uma app sem privilégios:** Ctrl+Alt+Del (e o Gestor de Tarefas), Win+L e o botão de energia. Se o aluno matar a app, o batimento para e o painel mostra «Sem sinal da app» em ~35 s. Para bloquear também isso é preciso uma conta de exame do Windows (Acesso Atribuído / política de grupo).

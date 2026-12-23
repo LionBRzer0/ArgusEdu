@@ -18,6 +18,7 @@ const bridge: ArgusBridge = {
     open: (url) => ipcRenderer.invoke(IPC.examOpen, url),
     setVisible: (visible) => ipcRenderer.send(IPC.examVisible, visible),
     close: () => ipcRenderer.send(IPC.examClose),
+    onBlocked: (cb) => listen<string>(IPC.examBlocked, cb),
   },
   setTopInset: (px) => ipcRenderer.send(IPC.topInset, px),
   iceServers: (accessToken) => ipcRenderer.invoke(IPC.iceServers, accessToken),

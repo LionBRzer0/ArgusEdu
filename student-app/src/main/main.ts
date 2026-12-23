@@ -139,6 +139,38 @@ function createWindow() {
 
 // ─── Página da prova (link enviado pelo professor) ──────────────────────────
 
+/** Sites que o professor enviou nesta prova: a página da prova só pode navegar dentro deles. */
+const allowedSites = new Set<string>()
+
+/**
+ * "Site" de um endereço: o domínio principal com os subdomínios (docs.google.com e accounts.google.com
+ * são ambos google.com; escola.edu.pt fica escola.edu.pt). Assim o login do próprio site continua a funcionar.
+ */
+function siteOf(raw: string): string | null {
+  try {
+    const host = new URL(raw).hostname.toLowerCase()
+    if (/^[\d.]+$/.test(host) || host.includes(":") || !host.includes(".")) return host // IP ou localhost
+    const parts = host.split(".")
+    const secondLevel = parts.length >= 3 && parts[parts.length - 2].length <= 3 && parts[parts.length - 1].length === 2
+    return parts.slice(secondLevel ? -3 : -2).join(".")
+  } catch {
+    return null
+  }
+}
+
+function isAllowedExamUrl(raw: string) {
+  const site = isWebUrl(raw) ? siteOf(raw) : null
+  return site !== null && allowedSites.has(site)
+}
+
+function reportBlocked(raw: string) {
+  let host = raw
+  try {
+    host = new URL(raw).hostname
+  } catch {}
+  win?.webContents.send(IPC.examBlocked, host)
+}
+
 function isWebUrl(raw: string) {
   try {
     const url = new URL(raw)
@@ -169,14 +201,20 @@ function ensureExamView() {
   })
   const contents = examView.webContents
   hardenWebContents(contents)
-  // Links que abririam outra janela abrem no mesmo sítio, dentro da janela de exame
+  // Links que abririam outra janela abrem no mesmo sítio, dentro da janela de exame (se forem do site da prova)
   contents.setWindowOpenHandler(({ url }) => {
-    if (isWebUrl(url)) void contents.loadURL(url)
+    if (isAllowedExamUrl(url)) void contents.loadURL(url)
+    else reportBlocked(url)
     return { action: "deny" }
   })
-  contents.on("will-navigate", (event, url) => {
-    if (!isWebUrl(url)) event.preventDefault()
-  })
+  // Só se navega dentro dos sites que o professor enviou (também em redirecionamentos do servidor)
+  const guard = (event: Electron.Event, url: string) => {
+    if (isAllowedExamUrl(url)) return
+    event.preventDefault()
+    reportBlocked(url)
+  }
+  contents.on("will-navigate", (event, url) => guard(event, url))
+  contents.on("will-redirect", (event, url) => guard(event, url))
   win.contentView.addChildView(examView)
   layoutExamView()
   return examView
@@ -207,6 +245,7 @@ ipcMain.handle(IPC.lockdown, (event, active: boolean) => {
   if (!fromMainWindow(event)) return null
   if (active) return lockdown.enable()
   examVisible = false
+  allowedSites.clear()
   layoutExamView()
   return lockdown.disable()
 })
@@ -215,6 +254,8 @@ ipcMain.handle(IPC.isFocused, () => Boolean(win?.isFocused() && !win.isMinimized
 
 ipcMain.handle(IPC.examOpen, async (event, url: string) => {
   if (!fromMainWindow(event) || !lockdown.active || !isWebUrl(String(url))) return false
+  const site = siteOf(String(url))
+  if (site) allowedSites.add(site)
   const view = ensureExamView()
   if (!view) return false
   examVisible = true
@@ -240,6 +281,7 @@ ipcMain.on(IPC.examClose, (event) => {
   examView.webContents.close()
   examView = null
   examVisible = false
+  allowedSites.clear()
 })
 
 ipcMain.on(IPC.topInset, (event, px: number) => {

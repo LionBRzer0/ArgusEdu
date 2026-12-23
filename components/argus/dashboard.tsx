@@ -14,6 +14,7 @@ import { HEARTBEAT_STALE_MS, type Student, type Turma } from "@/lib/classroom-da
 import {
   deleteStudent,
   deleteTurma,
+  fetchExitCode,
   fetchStudents,
   fetchTurma,
   rowToStudent,
@@ -105,6 +106,11 @@ export function Dashboard({ turmaId, onCreate, onBack, onDeleted }: DashboardPro
   }, [staleIds])
 
   const loadedId = turma?.id ?? null
+  const [exitCode, setExitCode] = useState<string | null>(null)
+  useEffect(() => {
+    setExitCode(null)
+    if (loadedId) void fetchExitCode(supabase, loadedId).then(setExitCode)
+  }, [supabase, loadedId])
   const selected = shown.find((s) => s.id === selectedId) ?? null
   const commands = useTeacherCommands(supabase, loadedId)
 
@@ -338,6 +344,7 @@ export function Dashboard({ turmaId, onCreate, onBack, onDeleted }: DashboardPro
           sessionName={turma.name}
           roomCode={turma.code}
           teacherCode={turma.teacherCode}
+          exitCode={exitCode}
           canDelete={userId !== null && userId === turma.ownerId}
           teacherName={myName}
           teacherAvatar={myAvatar}

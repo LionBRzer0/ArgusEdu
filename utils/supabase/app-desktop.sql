@@ -64,3 +64,31 @@ $$;
 
 revoke all on function public.sinal_de_vida(uuid, boolean, boolean) from public, anon;
 grant execute on function public.sinal_de_vida(uuid, boolean, boolean) to authenticated;
+
+-- 3. Código de saída: liberta a app de UM aluno que ficou sem rede (o professor escreve-o no computador do aluno).
+--    Mostrado só no painel do professor. A app recebe apenas um hash, guardado em memória durante a prova.
+alter table public.turmas add column if not exists codigo_saida text;
+
+update public.turmas
+   set codigo_saida = upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 8))
+ where codigo_saida is null;
+
+alter table public.turmas
+  alter column codigo_saida set default upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 8)),
+  alter column codigo_saida set not null;
+
+create or replace function public.hash_codigo_saida(p_turma uuid)
+returns text
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select encode(sha256(convert_to(t.id::text || ':' || t.codigo_saida, 'UTF8')), 'hex')
+    from public.turmas t
+   where t.id = p_turma
+     and exists (select 1 from public.alunos a where a.turma_id = t.id and a.user_id = (select auth.uid()));
+$$;
+
+revoke all on function public.hash_codigo_saida(uuid) from public, anon;
+grant execute on function public.hash_codigo_saida(uuid) to authenticated;

@@ -1,6 +1,6 @@
 import { createClient, type Session } from "@supabase/supabase-js"
 import type { StudentSession } from "@/lib/classroom-data"
-import { fetchMyRole, joinTurma, saveMyRole } from "@/lib/classroom-db"
+import { fetchExitCodeHash, fetchMyRole, hashExitCode, joinTurma, saveMyRole } from "@/lib/classroom-db"
 import { OAUTH_REDIRECT_URL, type ArgusBridge } from "../shared/bridge"
 import { ExamSession, type EndReason } from "./exam-session"
 
@@ -13,6 +13,8 @@ declare global {
 const bridge = window.argus
 const root = document.getElementById("app")!
 const LAST_CODE_KEY = "argus:ultimo-codigo"
+/** Sem rede há mais do que isto, o professor pode libertar a app com o código de saída. */
+const OFFLINE_EXIT_MS = 60_000
 
 const configured = __SUPABASE_URL__.startsWith("http") && __SUPABASE_ANON_KEY__.length > 0
 const supabase = createClient(configured ? __SUPABASE_URL__ : "https://config-em-falta.supabase.co", __SUPABASE_ANON_KEY__ || "x", {
@@ -24,6 +26,7 @@ const supabase = createClient(configured ? __SUPABASE_URL__ : "https://config-em
 let session: Session | null = null
 let pendingCode = ""
 let exam: ExamSession | null = null
+let cleanupExam: (() => void) | null = null
 
 bridge.onDeepLink((code) => {
   pendingCode = code
@@ -169,7 +172,15 @@ async function startExam(info: StudentSession) {
         </div>
         <span class="pill" id="sharing"><span class="dot"></span>A preparar o ecrã…</span>
         <span class="pill" id="connection"><span class="dot ok"></span>Ligado</span>
+        <button type="button" id="offline-exit" class="btn-ghost small hidden">Sair com código do professor</button>
       </div>
+      <form id="exit-form" class="exit-form hidden">
+        <span class="muted small">Sem ligação ao servidor. O professor pode libertar esta app com o código de saída do painel.</span>
+        <input id="exit-code" class="exit-code" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX" />
+        <button type="submit" class="btn-primary">Libertar</button>
+        <button type="button" id="exit-cancel" class="btn-ghost">Cancelar</button>
+        <span id="exit-error" class="error"></span>
+      </form>
       <div class="messages" id="messages"></div>
     </header>
     <section class="waiting" id="waiting">
@@ -188,6 +199,48 @@ async function startExam(info: StudentSession) {
 
   let examUrlOpen = false
   let locked = false
+  let lastOnline = Date.now()
+  let exitHash: string | null = null
+
+  function showMessage(html: string, kind = "") {
+    const item = document.createElement("div")
+    item.className = `message ${kind}`
+    item.setAttribute("role", "alert")
+    item.innerHTML = `${html}<button type="button">OK</button>`
+    item.querySelector("button")!.onclick = () => item.remove()
+    $("#messages").prepend(item)
+    while ($("#messages").children.length > 3) $("#messages").lastElementChild?.remove()
+  }
+
+  const stopBlocked = bridge.exam.onBlocked((host) =>
+    showMessage(`<strong>Bloqueado:</strong><span>${esc(host)} não faz parte da prova.</span>`, "blocked"),
+  )
+
+  // Sem rede: o professor liberta a app escrevendo o código de saída (verificado aqui, sem servidor)
+  const offlineTimer = setInterval(() => {
+    const offline = Date.now() - lastOnline > OFFLINE_EXIT_MS
+    $("#offline-exit").classList.toggle("hidden", !offline || !exitHash)
+    if (!offline) $("#exit-form").classList.add("hidden")
+  }, 2000)
+  $("#offline-exit").onclick = () => {
+    $("#exit-form").classList.remove("hidden")
+    ;($("#exit-code") as HTMLInputElement).focus()
+  }
+  $("#exit-cancel").onclick = () => $("#exit-form").classList.add("hidden")
+  $("#exit-form").onsubmit = async (event) => {
+    event.preventDefault()
+    const input = $("#exit-code") as HTMLInputElement
+    if (exitHash && (await hashExitCode(info.turmaId, input.value)) === exitHash) {
+      void endExam("offline")
+    } else {
+      $("#exit-error").textContent = "Código errado."
+      input.value = ""
+    }
+  }
+  cleanupExam = () => {
+    stopBlocked()
+    clearInterval(offlineTimer)
+  }
 
   const report = await bridge.lockdown(true)
   if (report.notBlocked.length) console.info("Atalhos que o sistema não deixa bloquear:", report.notBlocked.join(", "))
@@ -200,13 +253,7 @@ async function startExam(info: StudentSession) {
       bridge.exam.setVisible(examUrlOpen && !locked)
     },
     onMessage(text) {
-      const item = document.createElement("div")
-      item.className = "message"
-      item.setAttribute("role", "alert")
-      item.innerHTML = `<strong>Professor:</strong><span>${esc(text)}</span><button type="button">OK</button>`
-      item.querySelector("button")!.onclick = () => item.remove()
-      $("#messages").prepend(item)
-      while ($("#messages").children.length > 3) $("#messages").lastElementChild?.remove()
+      showMessage(`<strong>Professor:</strong><span>${esc(text)}</span>`)
       bridge.attention()
     },
     async onOpenUrl(url) {
@@ -215,6 +262,7 @@ async function startExam(info: StudentSession) {
       bridge.exam.setVisible(examUrlOpen && !locked)
     },
     onConnection(online) {
+      if (online) lastOnline = Date.now()
       $("#connection").innerHTML = online
         ? `<span class="dot ok"></span>Ligado`
         : `<span class="dot bad"></span>Sem ligação`
@@ -229,15 +277,26 @@ async function startExam(info: StudentSession) {
     },
   })
   await exam.start()
+  exitHash = await fetchExitCodeHash(supabase, info.turmaId).catch(() => null)
 }
 
-async function endExam(reason: EndReason) {
+async function endExam(reason: EndReason | "offline") {
   const current = exam
   exam = null
-  await current?.stop()
+  cleanupExam?.()
+  cleanupExam = null
+  // stop() marca logo a sessão como terminada; liberta o ecrã sem esperar pela rede (pode não haver)
+  const stopping = current?.stop().catch((error) => console.warn("Erro ao fechar a sessão", error))
   bridge.exam.close()
   await bridge.lockdown(false)
-  showJoin(reason === "ended" ? "O professor encerrou a sessão. Já pode fechar a app." : "O professor removeu-o da sala.")
+  void stopping
+  showJoin(
+    reason === "ended"
+      ? "O professor encerrou a sessão. Já pode fechar a app."
+      : reason === "removed"
+        ? "O professor removeu-o da sala."
+        : "App libertada pelo professor (sem ligação ao servidor).",
+  )
 }
 
 // ─── Arranque ───────────────────────────────────────────────────────────────

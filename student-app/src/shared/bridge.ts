@@ -7,6 +7,7 @@ export const IPC = {
   examOpen: "argus:exam-open",
   examVisible: "argus:exam-visible",
   examClose: "argus:exam-close",
+  examBlocked: "argus:exam-blocked",
   topInset: "argus:top-inset",
   iceServers: "argus:ice-servers",
   deepLink: "argus:deep-link",
@@ -42,6 +43,8 @@ export type ArgusBridge = {
     open: (url: string) => Promise<boolean>
     setVisible: (visible: boolean) => void
     close: () => void
+    /** A página da prova tentou abrir um site que o professor não enviou (devolve o endereço bloqueado). */
+    onBlocked: (cb: (host: string) => void) => () => void
   }
   /** Altura (px) da barra da app por cima da página da prova. */
   setTopInset: (px: number) => void
