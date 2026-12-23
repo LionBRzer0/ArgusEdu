@@ -113,6 +113,14 @@ as $$
   update public.turmas set confirmada_em = now() where id = p_turma and sessao_ativa returning confirmada_em;
 $$;
 
+-- Hora do servidor, para as contagens do painel não dependerem do relógio do PC
+create or replace function public.hora_do_servidor()
+returns timestamptz
+language sql
+stable
+set search_path = ''
+as $$ select now(); $$;
+
 create or replace function public.encerrar_sessoes_expiradas()
 returns integer
 language plpgsql
@@ -382,12 +390,14 @@ revoke all on function public.desligar_alunos() from public, anon, authenticated
 revoke all on function public.limpar_aluno_desligado() from public, anon, authenticated;
 revoke all on function public.registar_evento() from public, anon, authenticated;
 revoke all on function public.encerrar_sessoes_expiradas() from public, anon, authenticated;
+revoke all on function public.hora_do_servidor() from public, anon;
 revoke all on function public.definir_tempo(uuid, integer, boolean) from public, anon;
 revoke all on function public.continuar_sessao(uuid) from public, anon;
 revoke all on function public.batimento(uuid, boolean, boolean, text) from public, anon;
 revoke all on function public.levantar_mao(uuid, boolean) from public, anon;
 revoke all on function public.minhas_turmas() from public, anon;
 revoke all on function public.esquecer_turma(uuid) from public, anon;
+grant execute on function public.hora_do_servidor() to authenticated;
 grant execute on function public.definir_tempo(uuid, integer, boolean) to authenticated;
 grant execute on function public.continuar_sessao(uuid) to authenticated;
 grant execute on function public.batimento(uuid, boolean, boolean, text) to authenticated;

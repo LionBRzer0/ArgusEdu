@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
-import type { Student, StudentSession, StudentStatus, Turma, TurmaListItem } from "@/lib/classroom-data"
+import type { SessionOptions, Student, StudentSession, StudentStatus, Turma, TurmaListItem } from "@/lib/classroom-data"
 
 type Client = SupabaseClient
 
@@ -14,6 +14,12 @@ export type TurmaRow = {
   sessao_ativa: boolean
   iniciada_em: string
   encerrada_em: string | null
+  duracao_min: number | null
+  termina_em: string | null
+  confirmada_em: string
+  modo_prova: boolean
+  restringir_ia: boolean
+  permitir_calculadora: boolean
 }
 
 export type AlunoRow = {
@@ -28,13 +34,15 @@ export type AlunoRow = {
   motivo_alerta: string | null
   partilha_ativa: boolean | null
   ultimo_sinal: string | null
+  ia_detetada: string | null
+  mao_levantada_em: string | null
 }
 
 const TURMA_COLUMNS =
-  "id, professor_id, nome, codigo, codigo_professor, sessao_ativa, iniciada_em, encerrada_em"
+  "id, professor_id, nome, codigo, codigo_professor, sessao_ativa, iniciada_em, encerrada_em, duracao_min, termina_em, confirmada_em, modo_prova, restringir_ia, permitir_calculadora"
 
 const ALUNO_COLUMNS =
-  "id, turma_id, nome, email, mesa, estado, janela_ativa, bloqueado, motivo_alerta, partilha_ativa, ultimo_sinal"
+  "id, turma_id, nome, email, mesa, estado, janela_ativa, bloqueado, motivo_alerta, partilha_ativa, ultimo_sinal, ia_detetada, mao_levantada_em"
 
 // ─── Conversões linha ⇄ tipos da app ────────────────────────────────────────
 
@@ -48,6 +56,12 @@ export function rowToTurma(row: TurmaRow): Turma {
     active: row.sessao_ativa,
     startedAt: row.iniciada_em,
     endedAt: row.encerrada_em,
+    durationMin: row.duracao_min,
+    endsAt: row.termina_em,
+    confirmedAt: row.confirmada_em,
+    examMode: row.modo_prova,
+    restrictAi: row.restringir_ia,
+    allowCalculator: row.permitir_calculadora,
   }
 }
 
@@ -62,6 +76,8 @@ export function rowToStudent(row: AlunoRow): Student {
     alertReason: row.motivo_alerta ?? undefined,
     sharing: row.partilha_ativa ?? false,
     lastSeen: row.ultimo_sinal ?? null,
+    aiTool: row.ia_detetada ?? null,
+    handRaisedAt: row.mao_levantada_em ?? null,
   }
 }
 
@@ -72,7 +88,17 @@ function studentPatchToRow(patch: Partial<Student>): Partial<AlunoRow> {
   if ("status" in patch) row.estado = patch.status
   if ("activeWindow" in patch) row.janela_ativa = patch.activeWindow
   if ("locked" in patch) row.bloqueado = patch.locked
+  if ("handRaisedAt" in patch) row.mao_levantada_em = patch.handRaisedAt ?? null
   if ("alertReason" in patch) row.motivo_alerta = patch.alertReason ?? null
+  return row
+}
+
+function optionsToRow(options: Partial<SessionOptions>) {
+  const row: Partial<TurmaRow> = {}
+  if (options.durationMin !== undefined) row.duracao_min = options.durationMin
+  if (options.examMode !== undefined) row.modo_prova = options.examMode
+  if (options.restrictAi !== undefined) row.restringir_ia = options.restrictAi
+  if (options.allowCalculator !== undefined) row.permitir_calculadora = options.allowCalculator
   return row
 }
 
@@ -113,13 +139,13 @@ export async function fetchStudents(supabase: Client, turmaId: string): Promise<
 
 type NewTurma = {
   name: string
-  code: string
+  options: SessionOptions
   roster: { name: string; email: string }[]
 }
 
 /** Cria a turma e a lista de alunos. Se o código já existir, gera outro. */
 export async function createTurma(supabase: Client, input: NewTurma): Promise<Turma> {
-  let code = input.code
+  let code = randomCode()
   let turma: Turma | undefined
 
   // Contas antigas (ou que entraram antes do SQL de papéis) podem ainda não ter o papel guardado
@@ -133,6 +159,7 @@ export async function createTurma(supabase: Client, input: NewTurma): Promise<Tu
       .insert({
         nome: input.name,
         codigo: code,
+        ...optionsToRow(input.options),
       })
       .select(TURMA_COLUMNS)
       .single()
@@ -177,24 +204,105 @@ export async function deleteStudent(supabase: Client, id: string) {
   if (error) throw error
 }
 
-/** Encerra a sessão e desliga todas as estações. */
-export async function saveEndSession(supabase: Client, turmaId: string, endedAt: string) {
-  const { error } = await supabase
-    .from("turmas")
-    .update({ sessao_ativa: false, encerrada_em: endedAt })
-    .eq("id", turmaId)
+/** Encerra a sessão. O servidor marca a hora do fim e desliga todas as estações. */
+export async function saveEndSession(supabase: Client, turmaId: string) {
+  const { error } = await supabase.from("turmas").update({ sessao_ativa: false }).eq("id", turmaId).eq("sessao_ativa", true)
   if (error) throw error
-  const { error: studentsError } = await supabase
-    .from("alunos")
-    .update({
-      estado: "offline",
-      janela_ativa: "Desconectado",
-      bloqueado: false,
-      motivo_alerta: null,
-      partilha_ativa: false,
-    })
+}
+
+/** Muda as regras da sessão a meio (bloqueio de IA, calculadora). */
+export async function saveSessionRules(
+  supabase: Client,
+  turmaId: string,
+  rules: Partial<Pick<SessionOptions, "restrictAi" | "allowCalculator">>,
+) {
+  const { error } = await supabase.from("turmas").update(optionsToRow(rules)).eq("id", turmaId)
+  if (error) throw error
+}
+
+/** Muda o fim da sessão: daqui a `minutes`, ou mais `minutes` com `add`; null tira o fim marcado. Devolve a nova hora. */
+export async function setSessionTime(supabase: Client, turmaId: string, minutes: number | null, add = false): Promise<string | null> {
+  const { data, error } = await supabase.rpc("definir_tempo", { p_turma: turmaId, p_minutos: minutes, p_somar: add })
+  if (error) throw error
+  return (data as string | null) ?? null
+}
+
+/** «A aula continua»: o próximo aviso é daqui a 45 minutos. */
+export async function keepSessionOpen(supabase: Client, turmaId: string) {
+  const { error } = await supabase.rpc("continuar_sessao", { p_turma: turmaId })
+  if (error) throw error
+}
+
+/** Diferença entre o relógio do servidor e o deste PC, em ms. */
+export async function fetchClockOffset(supabase: Client): Promise<number> {
+  const before = Date.now()
+  const { data, error } = await supabase.rpc("hora_do_servidor")
+  if (error) throw error
+  return new Date(data as string).getTime() - (before + Date.now()) / 2
+}
+
+// ─── Registo da sessão e conversas privadas ─────────────────────────────────
+
+export type SessionEventType =
+  | "entrou"
+  | "saiu"
+  | "saiu_supervisao"
+  | "saiu_bloqueio"
+  | "fora_da_app"
+  | "sem_partilha"
+  | "ia"
+  | "ajuda"
+
+export type SessionEvent = {
+  id: number
+  turma_id: string
+  aluno_id: string
+  aluno_nome: string
+  tipo: SessionEventType
+  detalhe: string | null
+  created_at: string
+}
+
+/** Eventos desde o início da sessão atual (os mais recentes primeiro). */
+export async function fetchEvents(supabase: Client, turmaId: string, since: string): Promise<SessionEvent[]> {
+  const { data, error } = await supabase
+    .from("eventos")
+    .select("*")
     .eq("turma_id", turmaId)
-  if (studentsError) throw studentsError
+    .gte("created_at", since)
+    .order("id", { ascending: false })
+    .limit(200)
+  if (error) throw error
+  return (data ?? []) as SessionEvent[]
+}
+
+export type ChatMessage = {
+  id: string
+  turma_id: string
+  aluno_id: string | null
+  autor_nome: string
+  autor_papel: AccountRole
+  texto: string
+  created_at: string
+}
+
+/** Conversas privadas aluno ⇄ professores desta sessão, da mais antiga para a mais recente. */
+export async function fetchPrivateMessages(supabase: Client, turmaId: string, since: string): Promise<ChatMessage[]> {
+  const { data, error } = await supabase
+    .from("mensagens")
+    .select("id, turma_id, aluno_id, autor_nome, autor_papel, texto, created_at")
+    .eq("turma_id", turmaId)
+    .not("aluno_id", "is", null)
+    .gte("created_at", since)
+    .order("created_at", { ascending: false })
+    .limit(500)
+  if (error) throw error
+  return ((data ?? []) as ChatMessage[]).reverse()
+}
+
+export async function sendPrivateMessage(supabase: Client, turmaId: string, alunoId: string, text: string) {
+  const { error } = await supabase.from("mensagens").insert({ turma_id: turmaId, aluno_id: alunoId, texto: text })
+  if (error) throw error
 }
 
 // ─── App desktop do aluno (funções seguras no Supabase; o aluno não acede às tabelas) ──
@@ -451,11 +559,11 @@ export async function fetchTurmas(supabase: Client): Promise<TurmaListItem[]> {
   }))
 }
 
-/** Volta a abrir uma sala encerrada, com o mesmo código. O cronómetro recomeça. */
-export async function reopenTurma(supabase: Client, id: string): Promise<Turma> {
+/** Volta a abrir uma sala encerrada, com o mesmo código. O tempo recomeça (contado pelo servidor). */
+export async function reopenTurma(supabase: Client, id: string, options: SessionOptions): Promise<Turma> {
   const { data, error } = await supabase
     .from("turmas")
-    .update({ sessao_ativa: true, encerrada_em: null, iniciada_em: new Date().toISOString() })
+    .update({ sessao_ativa: true, ...optionsToRow(options) })
     .eq("id", id)
     .select(TURMA_COLUMNS)
     .single()

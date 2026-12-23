@@ -2,6 +2,7 @@ import type { Metadata } from "next"
 import { Download, MonitorPlay } from "lucide-react"
 import { BrandMark } from "@/components/argus/brand"
 import { buttonVariants } from "@/components/ui/button"
+import { DOWNLOAD_PATH } from "@/lib/site"
 
 export const metadata: Metadata = { title: "Entrar na sala · ArgusEdu" }
 
@@ -17,12 +18,11 @@ function cleanCode(raw: string | string[] | undefined) {
  */
 export default async function EntrarPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const code = cleanCode((await searchParams).codigo)
-  const downloadUrl = process.env.NEXT_PUBLIC_STUDENT_APP_URL
 
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center gap-8 p-6">
       <BrandMark />
-      <section className="flex w-full max-w-md flex-col items-center gap-5 rounded-2xl border bg-card p-6 text-center shadow-2xl shadow-black/20">
+      <section className="flex w-full max-w-md flex-col items-center gap-5 rounded-2xl border bg-card p-6 text-center">
         <h1 className="text-lg font-semibold tracking-tight">Entrar na sala</h1>
         {code ? (
           <output className="font-mono text-4xl font-semibold tracking-[0.2em] text-primary">{code}</output>
@@ -30,7 +30,7 @@ export default async function EntrarPage({ searchParams }: { searchParams: Promi
           <p className="text-sm text-muted-foreground">Peça o código da sala ao professor.</p>
         )}
         <p className="text-sm text-muted-foreground">
-          As provas fazem-se na app ArgusEdu para Windows. Abra a app no computador da sala e escreva o código.
+          As aulas e provas fazem-se na app ArgusEdu para Windows. Abra a app no computador da sala e escreva o código.
         </p>
         <div className="flex w-full flex-col gap-2">
           {code && (
@@ -39,12 +39,10 @@ export default async function EntrarPage({ searchParams }: { searchParams: Promi
               Abrir na app ArgusEdu
             </a>
           )}
-          {downloadUrl && (
-            <a href={downloadUrl} className={buttonVariants({ variant: "outline", size: "lg", className: "gap-2" })}>
-              <Download aria-hidden="true" />
-              Descarregar a app
-            </a>
-          )}
+          <a href={DOWNLOAD_PATH} className={buttonVariants({ variant: "outline", size: "lg", className: "gap-2" })}>
+            <Download aria-hidden="true" />
+            Descarregar a app
+          </a>
         </div>
       </section>
     </main>
