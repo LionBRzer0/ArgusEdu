@@ -70,8 +70,15 @@ export function parseEnvelope(payload: unknown): CommandEnvelope | null {
   }
 }
 
-/** Abre o canal, envia UM comando e fecha. Útil fora do painel (por ex. ao apagar uma turma ativa). */
+/**
+ * Envia UM comando sem depender do painel da turma: abre o canal, envia e fecha.
+ * Se o painel já tiver o canal aberto, usa esse (abrir outro com o mesmo nome fechava-o).
+ */
 export async function sendCommandOnce(supabase: SupabaseClient, turmaId: string, to: string, command: Command) {
+  const existing = supabase.getChannels().find((c) => c.topic === `realtime:${commandTopic(turmaId)}` && c.state === "joined")
+  if (existing) {
+    return (await existing.send({ type: "broadcast", event: COMMAND_EVENT, payload: { to, command } })) === "ok"
+  }
   const channel = await openBroadcastChannel(supabase, commandTopic(turmaId))
   try {
     await new Promise<void>((resolve, reject) => {

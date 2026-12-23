@@ -9,7 +9,7 @@ Supervisão de provas em laboratório, em dois módulos ligados ao mesmo Supabas
 
 ## 1. Supabase
 
-1. Execute no SQL Editor, por esta ordem: `utils/supabase/schema.sql`, `entrada-alunos.sql`, `comandos.sql`, `foco-alunos.sql`, `papeis-chat.sql`, `corrige-criar-turma.sql`, `app-desktop.sql` (opcional: `realtime-privado.sql`, recomendado com alunos reais).
+1. Execute no SQL Editor, por esta ordem: `utils/supabase/schema.sql`, `entrada-alunos.sql`, `comandos.sql`, `foco-alunos.sql`, `papeis-chat.sql`, `corrige-criar-turma.sql`, `app-desktop.sql`, `tempo-ia.sql` (opcional: `realtime-privado.sql`, recomendado com alunos reais).
 2. Authentication → URL Configuration → Redirect URLs, acrescente:
    - `https://<o-seu-painel>.vercel.app/auth/callback` e `http://localhost:3000/auth/callback` (painel)
    - `http://127.0.0.1:47615/auth/callback` (app do aluno)
@@ -23,7 +23,7 @@ NEXT_PUBLIC_SUPABASE_URL=https://xxxx.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=...
 # opcionais
 NEXT_PUBLIC_REALTIME_PRIVATE=true          # depois de executar realtime-privado.sql
-NEXT_PUBLIC_STUDENT_APP_URL=https://...    # onde os alunos descarregam o .exe
+NEXT_PUBLIC_STUDENT_APP_URL=https://...    # só se o .exe não estiver nas Releases do GitHub
 METERED_DOMAIN=... / METERED_API_KEY=...   # TURN para o ecrã ao vivo entre redes diferentes
 ```
 
@@ -31,6 +31,12 @@ METERED_DOMAIN=... / METERED_API_KEY=...   # TURN para o ecrã ao vivo entre red
 pnpm install
 pnpm dev
 ```
+
+- **Duração:** escolhe-se ao iniciar. Quem encerra é o servidor (`termina_em`, com `pg_cron` a cada minuto e no batimento dos alunos), por isso funciona com o painel fechado. A 5 minutos do fim o painel oferece mais tempo.
+- **Sem fim marcado:** de 45 em 45 minutos o painel pergunta se quer encerrar. Com o painel fechado ninguém responde e a sessão continua aberta.
+- **Bloquear IA:** os sites de IA não abrem na app do aluno; se ele abrir uma ferramenta no PC, o professor recebe só o nome dela.
+- **Registo:** entradas, saídas, avisos e pedidos de ajuda ficam em `eventos`, só para os professores da turma, e são apagados ao fim de 30 dias.
+- **`/descarregar`:** página para enviar aos alunos. Usa o ficheiro `ArgusEdu-Aluno.exe` da última Release do GitHub: para publicar uma versão nova basta criar uma Release com um ficheiro com esse nome.
 
 ## 3. App do aluno (Windows)
 

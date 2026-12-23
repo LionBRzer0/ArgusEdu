@@ -5,19 +5,15 @@ import type { Session, User } from "@supabase/supabase-js"
 import { Download, LogOut, Presentation } from "lucide-react"
 import { toast } from "sonner"
 import { BrandMark } from "@/components/argus/brand"
-import { CreateSession } from "@/components/argus/create-session"
 import { Dashboard } from "@/components/argus/dashboard"
+import { Home } from "@/components/argus/home"
 import { LoginScreen } from "@/components/argus/login-screen"
+import { SessionReminder } from "@/components/argus/session-reminder"
 import { Button, buttonVariants } from "@/components/ui/button"
 import type { Turma } from "@/lib/classroom-data"
 import { ensureMyRole, saveMyRole, type AccountRole } from "@/lib/classroom-db"
+import { DOWNLOAD_PATH } from "@/lib/site"
 import { createClient, SUPABASE_CONFIG_ERROR } from "@/utils/supabase/client"
-
-/** Ecrãs do professor. */
-type TeacherView = "create" | "dashboard"
-
-/** Link para descarregar a app desktop do aluno (ex.: página de Releases do GitHub). */
-const STUDENT_APP_URL = process.env.NEXT_PUBLIC_STUDENT_APP_URL
 
 /**
  * O painel web é só para professores. Os alunos usam a app desktop (student-app/),
@@ -27,7 +23,6 @@ export function AppShell() {
   const [ready, setReady] = useState(false)
   const [user, setUser] = useState<User | null>(null)
   const [role, setRole] = useState<AccountRole | null>(null)
-  const [teacherView, setTeacherView] = useState<TeacherView>("create")
   const [turmaId, setTurmaId] = useState<string | null>(null)
   const resolvedFor = useRef<string | null>(null)
 
@@ -55,9 +50,6 @@ export function AppShell() {
         .then((saved) => {
           if (resolvedFor.current !== next.id) return
           setRole(saved)
-          if (saved === "professor") {
-            toast.success(`Sessão iniciada como ${next.user_metadata?.full_name ?? next.email ?? "professor"}`)
-          }
         })
         .catch((error) => {
           console.error("Não foi possível ler o papel da conta", error)
@@ -79,7 +71,6 @@ export function AppShell() {
   async function logout() {
     await createClient().auth.signOut()
     setTurmaId(null)
-    setTeacherView("create")
   }
 
   async function becomeTeacher() {
@@ -92,19 +83,9 @@ export function AppShell() {
     }
   }
 
-  function openTurma(id: string) {
-    setTurmaId(id)
-    setTeacherView("dashboard")
-  }
-
   function handleStart(turma: Turma) {
-    openTurma(turma.id)
-    toast.success(`Sessão "${turma.name}" iniciada`)
-  }
-
-  function backToTurmas() {
-    setTurmaId(null)
-    setTeacherView("create")
+    setTurmaId(turma.id)
+    toast.success(`«${turma.name}» começou`, { description: `Código da sala: ${turma.code}` })
   }
 
   let content: React.ReactNode
@@ -135,12 +116,10 @@ export function AppShell() {
           <p className="text-sm text-muted-foreground">
             Os alunos entram nas provas com a app ArgusEdu para Windows, não pelo navegador.
           </p>
-          {STUDENT_APP_URL && (
-            <a href={STUDENT_APP_URL} className={buttonVariants({ className: "gap-2" })}>
-              <Download aria-hidden="true" />
-              Descarregar a app do aluno
-            </a>
-          )}
+          <a href={DOWNLOAD_PATH} className={buttonVariants({ size: "lg" })}>
+            <Download aria-hidden="true" />
+            Descarregar a app do aluno
+          </a>
           <div className="grid grid-cols-2 gap-2">
             <Button variant="ghost" onClick={becomeTeacher} className="gap-2">
               <Presentation aria-hidden="true" />
@@ -154,15 +133,18 @@ export function AppShell() {
         </section>
       </main>
     )
-  } else if (teacherView === "dashboard") {
-    content = <Dashboard turmaId={turmaId} onCreate={backToTurmas} onBack={backToTurmas} onDeleted={backToTurmas} />
   } else {
-    content = <CreateSession onStart={handleStart} onOpenTurma={openTurma} onLogout={logout} />
+    content = (
+      <>
+        {turmaId ? (
+          <Dashboard key={turmaId} turmaId={turmaId} onBack={() => setTurmaId(null)} />
+        ) : (
+          <Home user={user} onOpen={setTurmaId} onStart={handleStart} onLogout={logout} />
+        )}
+        <SessionReminder />
+      </>
+    )
   }
 
-  return (
-    <div className="flex min-h-dvh flex-col bg-[radial-gradient(ellipse_at_top,oklch(0.765_0.165_158/0.06),transparent_50%)]">
-      {content}
-    </div>
-  )
+  return <div className="flex min-h-dvh flex-col">{content}</div>
 }
