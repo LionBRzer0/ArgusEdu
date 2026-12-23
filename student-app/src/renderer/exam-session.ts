@@ -1,6 +1,17 @@
 import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js"
 import type { StudentSession } from "@/lib/classroom-data"
-import { leaveLock, leaveSupervision, sendHeartbeat, type HeartbeatResult } from "@/lib/classroom-db"
+import {
+  fetchPrivateMessages,
+  leaveLock,
+  leaveSupervision,
+  raiseHand,
+  rowToPrivateMessage,
+  sendHeartbeat,
+  sendPrivateMessage,
+  type HeartbeatResult,
+  type PrivateMessage,
+  type PrivateMessageRow,
+} from "@/lib/classroom-db"
 import { ALL_STUDENTS, COMMAND_EVENT, commandTopic, parseEnvelope, type Command } from "@/lib/commands"
 import { openBroadcastChannel } from "@/lib/realtime-channel"
 import type { ArgusBridge } from "../shared/bridge"
@@ -14,6 +25,12 @@ export type ExamEvents = {
   onOpenUrl: (url: string) => void
   onConnection: (online: boolean) => void
   onSharing: (sharing: boolean) => void
+  /** Estado confirmado pela base de dados: tempo, bloqueio de IA, calculadora, mão levantada. */
+  onState: (state: HeartbeatResult) => void
+  /** Serviço de IA aberto neste PC (null = já não há). `reported` = o professor é avisado. */
+  onAi: (service: string | null, reported: boolean) => void
+  /** Conversa privada com o professor (todas as mensagens desta sessão). */
+  onConversation: (messages: PrivateMessage[]) => void
   onEnded: (reason: EndReason) => void
 }
 
@@ -22,6 +39,12 @@ const HEARTBEAT_MS = 10_000
 const MIN_ALERT_MS = 5_000
 /** Logo depois de entrar em ecrã inteiro o Windows mexe no foco; ignoramos esse primeiro instante. */
 const LOCKDOWN_GRACE_MS = 2_000
+const CONVERSATION_MS = 30_000
+const AI_SCAN_MS = 5_000
+/** Ao ligar o bloqueio de IA, o aluno tem este tempo para fechar o que já estava aberto antes de haver aviso. */
+const AI_GRACE_MS = 20_000
+/** Sem rede, a app para sozinha este tempo depois da hora de fim (com rede é o servidor que encerra). */
+const OFFLINE_END_MS = 60_000
 
 /**
  * Sessão de exame do lado do aluno: comandos do professor, batimento, foco e partilha de ecrã.
@@ -38,6 +61,13 @@ export class ExamSession {
   private awaySince = 0
   private startedAt = Date.now()
   private finished = false
+  private conversation: RealtimeChannel | null = null
+  private conversationTimer: ReturnType<typeof setInterval> | null = null
+  private messages: PrivateMessage[] = []
+  private aiTimer: ReturnType<typeof setInterval> | null = null
+  private aiSince = 0
+  private ai: string | null = null
+  private endTimer: ReturnType<typeof setTimeout> | null = null
   private iceCache: { servers: RTCIceServer[]; at: number } | null = null
 
   constructor(
@@ -76,7 +106,7 @@ export class ExamSession {
       .subscribe()
 
     void this.screen.start()
-    void this.beat()
+    void this.beat().then((state) => this.startConversation(state?.startedAt ?? null))
     this.heartbeatTimer = setInterval(() => void this.beat(), HEARTBEAT_MS)
   }
 
@@ -93,6 +123,17 @@ export class ExamSession {
     if (on) await this.screen.resume()
     else this.screen.pause()
     await this.beat()
+  }
+
+  /** Pede ajuda ao professor (ou baixa a mão). */
+  async setHand(raised: boolean) {
+    await raiseHand(this.supabase, this.info.turmaId, raised)
+    await this.beat()
+  }
+
+  /** Pergunta privada: só os professores da turma a leem. */
+  async ask(text: string) {
+    this.addMessages([await sendPrivateMessage(this.supabase, this.info.turmaId, this.info.studentId, text)])
   }
 
   /** O aluno sai do ecrã de bloqueio sozinho: desbloqueia na hora e o professor recebe um alerta. */
@@ -124,8 +165,13 @@ export class ExamSession {
     this.finished = true
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer)
     if (this.restoreTimer) clearTimeout(this.restoreTimer)
+    if (this.endTimer) clearTimeout(this.endTimer)
+    if (this.conversationTimer) clearInterval(this.conversationTimer)
+    this.stopAiScan()
     this.unsubscribeFocus?.()
     await this.screen.stop()
+    if (this.conversation) await this.supabase.removeChannel(this.conversation)
+    this.conversation = null
     if (this.commands) await this.supabase.removeChannel(this.commands)
     this.commands = null
   }
@@ -144,6 +190,9 @@ export class ExamSession {
         break
       case "NAVIGATE_TO":
         this.events.onOpenUrl(command.url)
+        break
+      case "SESSION_UPDATED": // o professor mudou o tempo, o bloqueio de IA ou a calculadora
+        void this.beat()
         break
       case "END_SESSION":
       case "REMOVE_STUDENT":
@@ -193,18 +242,102 @@ export class ExamSession {
       const result = await sendHeartbeat(this.supabase, this.info.turmaId, {
         focused: this.focused,
         sharing: this.screen.sharing,
+        ai: this.ai,
       })
       this.events.onConnection(true)
       if (this.finished) return result
       if (!result.inTurma) this.finish("removed")
       else if (!result.sessionActive) this.finish("ended")
-      else this.events.onLock(result.locked)
+      else {
+        this.events.onLock(result.locked)
+        this.applyState(result)
+      }
       return result
     } catch (error) {
       console.warn("Batimento falhou", error)
       this.events.onConnection(false)
       return null
     }
+  }
+
+  private applyState(state: HeartbeatResult) {
+    this.events.onState(state)
+    this.bridge.setAiBlock(state.restrictAi)
+    if (state.restrictAi) this.startAiScan()
+    else this.stopAiScan()
+
+    if (this.endTimer) clearTimeout(this.endTimer)
+    this.endTimer = null
+    if (!state.endsAt || !state.serverNow) return
+    const left = Date.parse(state.endsAt) - Date.parse(state.serverNow)
+    // À hora de fim pergunta ao servidor, que encerra a sessão. setTimeout não aceita mais de ~24 dias.
+    if (left < 24 * 3600_000) this.endTimer = setTimeout(() => void this.reachedEnd(), Math.max(0, left) + 500)
+  }
+
+  private async reachedEnd() {
+    const state = await this.beat()
+    if (this.finished || state) return // terminou, ou o professor prolongou (applyState marcou a nova hora)
+    // Sem rede: não fica a transmitir depois da hora
+    this.endTimer = setTimeout(() => void this.beat().then((again) => !again && this.finish("ended")), OFFLINE_END_MS)
+  }
+
+  // ─── Bloqueio de IA ───────────────────────────────────────────────────────
+
+  private startAiScan() {
+    if (this.aiTimer) return
+    this.aiSince = Date.now()
+    this.aiTimer = setInterval(() => void this.scanAi(), AI_SCAN_MS)
+    void this.scanAi()
+  }
+
+  private stopAiScan() {
+    if (this.aiTimer) clearInterval(this.aiTimer)
+    this.aiTimer = null
+    if (this.ai !== null && !this.finished) this.events.onAi(null, false)
+    this.ai = null
+  }
+
+  private async scanAi() {
+    const service = await this.bridge.scanAi()
+    if (this.finished || !this.aiTimer) return
+    const reported = Date.now() - this.aiSince >= AI_GRACE_MS
+    this.events.onAi(service, reported)
+    const next = reported ? service : null
+    if (next === this.ai) return
+    this.ai = next
+    void this.beat()
+  }
+
+  // ─── Conversa privada com o professor ─────────────────────────────────────
+
+  private startConversation(since: string | null) {
+    if (this.finished) return
+    const load = () => {
+      if (this.finished) return
+      fetchPrivateMessages(this.supabase, this.info.studentId, since)
+        .then((messages) => this.addMessages(messages))
+        .catch((error) => console.warn("Não foi possível ler a conversa", error))
+    }
+    this.conversation = this.supabase
+      .channel(`conversa-${this.info.studentId}`)
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "mensagens", filter: `aluno_id=eq.${this.info.studentId}` },
+        ({ new: row }) => this.addMessages([rowToPrivateMessage(row as PrivateMessageRow)]),
+      )
+      // O canal fica «SUBSCRIBED» antes de a base de dados começar mesmo a enviar: relê quando ela confirma
+      .on("system", {}, load)
+      .subscribe((status) => status === "SUBSCRIBED" && load())
+    // Rede de segurança: uma resposta do professor nunca se perde, mesmo que o tempo real falhe
+    this.conversationTimer = setInterval(load, CONVERSATION_MS)
+  }
+
+  private addMessages(incoming: PrivateMessage[]) {
+    const known = new Set(this.messages.map((m) => m.id))
+    const fresh = incoming.filter((m) => !known.has(m.id))
+    if (this.finished || fresh.length === 0) return
+    this.messages = [...this.messages, ...fresh].sort((a, b) => a.at.localeCompare(b.at))
+    this.events.onConversation(this.messages)
   }
 
   private finish(reason: EndReason) {

@@ -1,7 +1,7 @@
 {
   "name": "argusedu-student",
   "productName": "ArgusEdu Aluno",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "App desktop do aluno ArgusEdu: modo exame ligado ao painel do professor.",
   "private": true,
   "main": "dist/main.js",
@@ -24,11 +24,14 @@
     "appId": "pt.argusedu.student",
     "productName": "ArgusEdu Aluno",
     "directories": {
-      "output": "release"
+      "output": "release",
+      "buildResources": "build-resources"
     },
     "files": [
       "dist/**/*",
-      "package.json"
+      "package.json",
+      "!node_modules/koffi/build/koffi/!(win32_x64)/**",
+      "!node_modules/koffi/{src,doc,vendor}/**"
     ],
     "protocols": [
       {
@@ -43,17 +46,24 @@
         "nsis",
         "portable"
       ],
-      "artifactName": "ArgusEdu-Aluno-${version}-${arch}.${ext}"
+      "artifactName": "ArgusEdu-Aluno-${version}-${arch}.${ext}",
+      "icon": "build-resources/icon.ico"
     },
     "portable": {
-      "artifactName": "ArgusEdu-Aluno-${version}-portable.${ext}"
+      "artifactName": "ArgusEdu-Aluno.${ext}",
+      "splashImage": "build-resources/splash.bmp"
     },
     "nsis": {
       "oneClick": true,
       "perMachine": false,
       "shortcutName": "ArgusEdu Aluno"
     },
-    "publish": null
+    "publish": null,
+    "electronLanguages": [
+      "pt-PT",
+      "pt-BR",
+      "en-US"
+    ]
   },
   "dependencies": {
     "koffi": "^2.16.4"

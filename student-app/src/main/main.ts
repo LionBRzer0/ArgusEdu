@@ -10,7 +10,8 @@ import {
   WebContentsView,
   type WebContents,
 } from "electron"
-import { IPC } from "../shared/bridge"
+import { aiServiceForTitle, aiServiceForUrl } from "../shared/ai"
+import { IPC, type BlockedPage, type ExamNavigation } from "../shared/bridge"
 import { isBlockedInput, Lockdown } from "./lockdown"
 import { startOAuth } from "./oauth"
 
@@ -20,7 +21,9 @@ const EXAM_PARTITION = "persist:argus-exame"
 let win: BrowserWindow | null = null
 let examView: WebContentsView | null = null
 let examVisible = false
-let topInset = 64
+let insets = { top: 64, right: 0 }
+/** Bloqueio de IA ligado pelo professor (só durante a sessão). */
+let aiBlocked = false
 let quitting = false
 let pendingDeepLink: string | null = null
 
@@ -154,6 +157,7 @@ function siteOf(raw: string): string | null {
 }
 
 function isAllowedExamUrl(raw: string) {
+  if (aiBlocked && aiServiceForUrl(raw)) return false
   const site = isWebUrl(raw) ? siteOf(raw) : null
   return site !== null && allowedSites.has(site)
 }
@@ -163,7 +167,8 @@ function reportBlocked(raw: string) {
   try {
     host = new URL(raw).hostname
   } catch {}
-  win?.webContents.send(IPC.examBlocked, host)
+  const page: BlockedPage = { host, ai: aiBlocked ? aiServiceForUrl(raw) : null }
+  win?.webContents.send(IPC.examBlocked, page)
 }
 
 function isWebUrl(raw: string) {
@@ -184,6 +189,11 @@ function ensureExamView() {
   examSession.setDisplayMediaRequestHandler((_req, callback) => callback({}))
   // User-agent de Chrome normal: alguns sites (ex.: Google Forms) recusam o "Electron" no user-agent
   examSession.setUserAgent(examSession.getUserAgent().replace(/\s(Electron|argusedu-student)\/\S+/g, ""))
+
+  // Com o bloqueio de IA, os sites de IA também não abrem dentro de molduras (iframes) da página da prova
+  examSession.webRequest.onBeforeRequest((details, callback) =>
+    callback({ cancel: aiBlocked && aiServiceForUrl(details.url) !== null }),
+  )
 
   examView = new WebContentsView({
     webPreferences: {
@@ -218,7 +228,12 @@ function ensureExamView() {
 function layoutExamView() {
   if (!win || !examView) return
   const [width, height] = win.getContentSize()
-  examView.setBounds({ x: 0, y: topInset, width, height: Math.max(0, height - topInset) })
+  examView.setBounds({
+    x: 0,
+    y: insets.top,
+    width: Math.max(0, width - insets.right),
+    height: Math.max(0, height - insets.top),
+  })
   examView.setVisible(examVisible)
 }
 
@@ -240,6 +255,7 @@ ipcMain.handle(IPC.lockdown, (event, active: boolean) => {
   if (!fromMainWindow(event)) return null
   if (active) return lockdown.enable()
   examVisible = false
+  aiBlocked = false
   allowedSites.clear()
   layoutExamView()
   return lockdown.disable()
@@ -254,6 +270,10 @@ ipcMain.handle(IPC.isFocused, () => Boolean(win?.isFocused() && !win.isMinimized
 
 ipcMain.handle(IPC.examOpen, async (event, url: string) => {
   if (!fromMainWindow(event) || !lockdown.active || !isWebUrl(String(url))) return false
+  if (aiBlocked && aiServiceForUrl(String(url))) {
+    reportBlocked(String(url))
+    return false
+  }
   const site = siteOf(String(url))
   if (site) allowedSites.add(site)
   const view = ensureExamView()
@@ -284,10 +304,48 @@ ipcMain.on(IPC.examClose, (event) => {
   allowedSites.clear()
 })
 
-ipcMain.on(IPC.topInset, (event, px: number) => {
+ipcMain.on(IPC.examNav, (event, action: ExamNavigation) => {
+  if (!fromMainWindow(event) || !examView) return
+  const contents = examView.webContents
+  if (action === "back") contents.navigationHistory.goBack()
+  else if (action === "forward") contents.navigationHistory.goForward()
+  else if (action === "reload") contents.reload()
+})
+
+ipcMain.on(IPC.insets, (event, top: number, right: number) => {
   if (!fromMainWindow(event)) return
-  topInset = Math.max(0, Math.min(400, Math.round(Number(px) || 0)))
+  const clamp = (px: number, max: number) => Math.max(0, Math.min(max, Math.round(Number(px) || 0)))
+  insets = { top: clamp(top, 600), right: clamp(right, 800) }
   layoutExamView()
+})
+
+ipcMain.on(IPC.aiBlock, (event, on: boolean) => {
+  if (!fromMainWindow(event)) return
+  aiBlocked = Boolean(on) && lockdown.active
+  // Já estava num site de IA quando o professor ligou o bloqueio: sai dele
+  const current = examView?.webContents.getURL() ?? ""
+  if (aiBlocked && aiServiceForUrl(current)) {
+    reportBlocked(current)
+    void examView?.webContents.loadURL("about:blank")
+  }
+})
+
+/**
+ * Só responde com o bloqueio de IA ligado e a sessão a decorrer. Os títulos das janelas são comparados
+ * aqui e deitados fora: a interface (e o professor) só recebe o nome do serviço, ou nada.
+ */
+ipcMain.handle(IPC.aiScan, async (event): Promise<string | null> => {
+  if (!fromMainWindow(event) || !aiBlocked || !lockdown.active) return null
+  try {
+    const windows = await desktopCapturer.getSources({ types: ["window"], thumbnailSize: { width: 0, height: 0 } })
+    for (const { name } of windows) {
+      const service = aiServiceForTitle(name)
+      if (service) return service
+    }
+  } catch (error) {
+    console.warn("Não foi possível verificar o uso de IA", error)
+  }
+  return null
 })
 
 ipcMain.on(IPC.attention, (event) => {

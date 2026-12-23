@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron"
-import { IPC, type ArgusBridge } from "../shared/bridge"
+import { IPC, type ArgusBridge, type BlockedPage } from "../shared/bridge"
 
 function listen<T>(channel: string, cb: (value: T) => void) {
   const handler = (_event: IpcRendererEvent, value: T) => cb(value)
@@ -18,10 +18,13 @@ const bridge: ArgusBridge = {
   exam: {
     open: (url) => ipcRenderer.invoke(IPC.examOpen, url),
     setVisible: (visible) => ipcRenderer.send(IPC.examVisible, visible),
+    navigate: (action) => ipcRenderer.send(IPC.examNav, action),
     close: () => ipcRenderer.send(IPC.examClose),
-    onBlocked: (cb) => listen<string>(IPC.examBlocked, cb),
+    onBlocked: (cb) => listen<BlockedPage>(IPC.examBlocked, cb),
   },
-  setTopInset: (px) => ipcRenderer.send(IPC.topInset, px),
+  setInsets: (top, right) => ipcRenderer.send(IPC.insets, top, right),
+  setAiBlock: (on) => ipcRenderer.send(IPC.aiBlock, on),
+  scanAi: () => ipcRenderer.invoke(IPC.aiScan),
   iceServers: (accessToken) => ipcRenderer.invoke(IPC.iceServers, accessToken),
   onDeepLink: (cb) => listen<string>(IPC.deepLink, cb),
   attention: () => ipcRenderer.send(IPC.attention),

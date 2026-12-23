@@ -9,7 +9,10 @@ export const IPC = {
   examVisible: "argus:exam-visible",
   examClose: "argus:exam-close",
   examBlocked: "argus:exam-blocked",
-  topInset: "argus:top-inset",
+  examNav: "argus:exam-nav",
+  insets: "argus:insets",
+  aiBlock: "argus:ai-block",
+  aiScan: "argus:ai-scan",
   iceServers: "argus:ice-servers",
   deepLink: "argus:deep-link",
   attention: "argus:attention",
@@ -23,7 +26,12 @@ export const OAUTH_REDIRECT_URL = `http://127.0.0.1:${OAUTH_PORT}/auth/callback`
 
 export type OAuthResult = { code: string } | { error: string }
 
+/** Porque é que a página da prova não abriu um endereço. */
+export type BlockedPage = { host: string; ai: string | null }
+
 export type LockdownReport = { active: boolean }
+
+export type ExamNavigation = "back" | "forward" | "reload"
 
 /** API exposta à interface pelo preload (window.argus). */
 export type ArgusBridge = {
@@ -40,12 +48,21 @@ export type ArgusBridge = {
   exam: {
     open: (url: string) => Promise<boolean>
     setVisible: (visible: boolean) => void
+    /** Recuar, avançar ou recarregar a página da prova. */
+    navigate: (action: ExamNavigation) => void
     close: () => void
-    /** A página da prova tentou abrir um site que o professor não enviou (devolve o endereço bloqueado). */
-    onBlocked: (cb: (host: string) => void) => () => void
+    /** A página da prova tentou abrir um site que o professor não enviou, ou um site de IA com o bloqueio ligado. */
+    onBlocked: (cb: (page: BlockedPage) => void) => () => void
   }
-  /** Altura (px) da barra da app por cima da página da prova. */
-  setTopInset: (px: number) => void
+  /** Espaço (px) ocupado pela app por cima e à direita da página da prova. */
+  setInsets: (top: number, right: number) => void
+  /** Bloqueio de IA: a página da prova deixa de abrir sites de IA. */
+  setAiBlock: (on: boolean) => void
+  /**
+   * Com o bloqueio de IA ligado, procura uma janela aberta de um serviço de IA neste PC.
+   * Devolve só o nome do serviço («ChatGPT»); os títulos das janelas nunca saem do processo principal.
+   */
+  scanAi: () => Promise<string | null>
   /** STUN/TURN a partir do painel web (`/api/ice-servers`), com o token do aluno. */
   iceServers: (accessToken: string) => Promise<RTCIceServer[]>
   /** Código de sala recebido por `argusedu://entrar?codigo=...`. */

@@ -5,7 +5,7 @@ Supervisão de provas em laboratório, em dois módulos ligados ao mesmo Supabas
 | Módulo | Pasta | Quem usa | O que faz |
 | --- | --- | --- | --- |
 | Painel do professor | raiz (Next.js, Vercel) | Professor | Cria sessões, mostra código/QR, vê o estado e o ecrã dos alunos em tempo real, envia avisos e o link da prova, bloqueia ecrãs e encerra a sessão. |
-| App do aluno | `student-app/` (Electron, Windows) | Aluno | Login Google, código da sala, consentimento, modo exame em ecrã inteiro, batimento + foco para o painel, partilha do ecrã. O aluno sai quando quiser e o professor é avisado. |
+| App do aluno | `student-app/` (Electron, Windows) | Aluno | Login Google, menu com as turmas, notas e estudo, consentimento, sala em ecrã inteiro com ferramentas (tempo, perguntas, notas, calculadora), partilha do ecrã. O aluno sai quando quiser e o professor é avisado. |
 
 ## 1. Supabase
 
@@ -39,14 +39,25 @@ Configuração em `student-app/.env` (ver `student-app/.env.example`). Sem esse 
 ```
 pnpm student:install      # uma vez
 pnpm student:dev          # corre a app
-pnpm student:build:win    # gera o instalador e o .exe portátil em student-app/release/
+pnpm student:build:win    # gera o instalador e o .exe único (ArgusEdu-Aluno.exe) em student-app/release/
 ```
 
 O `.exe` portátil compila em Windows ou Linux (testado no Linux).
 
+### O que o aluno tem
+
+- **Menu inicial:** turmas onde já entrou (as abertas entram com um clique), detalhe de cada turma, notas, temporizador de estudo, tarefas, aparência e tamanho do texto. Aqui nada é partilhado.
+- **Na sala:** tempo que falta (com a hora do servidor e avisos aos 10, 5 e 1 minutos), levantar a mão, perguntas privadas ao professor, páginas enviadas, lista de questões feitas/para rever, notas e calculadora (o professor pode desligá-la).
+- Notas, tarefas e questões ficam só no computador do aluno. Cada sessão começa com as notas em branco.
+- **Fim automático:** quem encerra é o servidor. Sem rede, a app para de transmitir sozinha 1 minuto depois da hora.
+
+### Bloqueio de IA
+
+Só com `restringir_ia` ligado e a sessão a decorrer. A app não abre sites de IA na página da prova e, de 5 em 5 segundos, compara localmente os títulos das janelas abertas com a lista de `src/shared/ai.ts`. O professor recebe só o nome do serviço; o aluno vê o mesmo aviso e tem 20 s, ao ligar o bloqueio, para fechar o que já estava aberto. Limites: não vê separadores em segundo plano, janelas cujo título não diga o nome do serviço, nem o telemóvel.
+
 ### Modo exame transparente (não é spyware)
 
-- **Consentimento antes de entrar:** o aluno vê o que é partilhado (o ecrã inteiro ao vivo, se está na janela da prova, se está ligado, nome e email), com quem (os professores da turma) e como sair. Só entra se aceitar. Nada é gravado; câmara, microfone, ficheiros e teclado não são usados.
+- **Consentimento antes de entrar:** o aluno vê o que é partilhado (o ecrã inteiro ao vivo, se está na janela da prova, se está ligado, nome e email), com quem (os professores da turma) e como sair. Só entra se aceitar. O ecrã não é gravado; fica um registo de entradas, saídas e avisos durante 30 dias. Câmara, microfone, ficheiros e teclado não são usados.
 - **Sempre visível:** «O professor está a ver o seu ecrã» com um ponto vermelho enquanto transmite.
 - **O aluno controla:** «Parar partilha» / «Partilhar ecrã», «Sair do bloqueio» no ecrã de bloqueio e «Sair da supervisão» sempre visível (fechar a janela faz o mesmo, com confirmação). Funciona sem rede e sem código.
 - **O professor é avisado, não manda:** o cartão mostra «Sem partilha de ecrã», «Saiu do ecrã de bloqueio» ou «Saiu da supervisão» (com notificação). Sem rede, mostra «Sem sinal da app» ao fim de ~35 s.

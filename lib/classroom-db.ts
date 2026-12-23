@@ -237,29 +237,157 @@ export async function leaveLock(supabase: Client, turmaId: string) {
 }
 
 /** Resposta ao batimento da app desktop: o estado real da sessão segundo a base de dados. */
-export type HeartbeatResult = { sessionActive: boolean; locked: boolean; inTurma: boolean }
+export type HeartbeatResult = {
+  sessionActive: boolean
+  locked: boolean
+  inTurma: boolean
+  startedAt: string | null
+  /** Fim marcado pelo professor (null = sem duração definida). */
+  endsAt: string | null
+  /** Hora do servidor: a contagem não depende do relógio do PC do aluno. */
+  serverNow: string | null
+  /** O professor ligou o bloqueio de IA. */
+  restrictAi: boolean
+  /** Prova (true) ou aula (false). */
+  examMode: boolean
+  allowCalculator: boolean
+  handRaised: boolean
+}
+
+type HeartbeatRow = {
+  sessao_ativa?: boolean
+  bloqueado?: boolean
+  na_turma?: boolean
+  iniciada_em?: string | null
+  termina_em?: string | null
+  agora?: string | null
+  restringir_ia?: boolean
+  modo_prova?: boolean
+  permitir_calculadora?: boolean
+  mao_levantada?: boolean
+}
 
 /**
- * Batimento (heartbeat) da app desktop do aluno: diz se a app está em primeiro plano e a partilhar o ecrã.
- * Devolve se a sessão continua ativa, se o aluno está bloqueado e se ainda pertence à turma.
+ * Batimento (heartbeat) da app desktop do aluno: diz se a app está em primeiro plano, a partilhar o ecrã e,
+ * com o bloqueio de IA ligado, o nome do serviço de IA aberto (nunca o título da janela nem o endereço).
+ * Devolve o estado real da sessão.
  */
 export async function sendHeartbeat(
   supabase: Client,
   turmaId: string,
-  state: { focused: boolean; sharing: boolean },
+  state: { focused: boolean; sharing: boolean; ai: string | null },
 ): Promise<HeartbeatResult> {
-  const { data, error } = await supabase.rpc("sinal_de_vida", {
+  const { data, error } = await supabase.rpc("batimento", {
     p_turma: turmaId,
     p_focado: state.focused,
     p_partilha: state.sharing,
+    p_ia: state.ai,
   })
   if (error) throw error
-  const row = (data as { out_sessao_ativa: boolean; out_bloqueado: boolean; out_na_turma: boolean }[] | null)?.[0]
+  const row = (data ?? {}) as HeartbeatRow
   return {
-    sessionActive: row?.out_sessao_ativa ?? false,
-    locked: row?.out_bloqueado ?? false,
-    inTurma: row?.out_na_turma ?? false,
+    sessionActive: row.sessao_ativa ?? false,
+    locked: row.bloqueado ?? false,
+    inTurma: row.na_turma ?? false,
+    startedAt: row.iniciada_em ?? null,
+    endsAt: row.termina_em ?? null,
+    serverNow: row.agora ?? null,
+    restrictAi: row.restringir_ia ?? false,
+    examMode: row.modo_prova ?? false,
+    allowCalculator: row.permitir_calculadora ?? true,
+    handRaised: row.mao_levantada ?? false,
   }
+}
+
+/** O aluno pede ajuda (ou baixa a mão). */
+export async function raiseHand(supabase: Client, turmaId: string, raised: boolean) {
+  const { error } = await supabase.rpc("levantar_mao", { p_turma: turmaId, p_levantada: raised })
+  if (error) throw error
+}
+
+/** Uma turma na lista do aluno (menu inicial da app). */
+export type MyTurma = {
+  id: string
+  name: string
+  /** Código de sala: só vem com a sessão ativa, para voltar a entrar sem o escrever. */
+  code: string | null
+  teacher: string
+  desk: string
+  active: boolean
+  examMode: boolean
+  restrictAi: boolean
+  startedAt: string | null
+  endsAt: string | null
+  /** Última vez que o aluno esteve ligado a esta turma. */
+  lastSeen: string | null
+}
+
+type MyTurmaRow = {
+  out_turma_id: string
+  out_nome: string
+  out_codigo: string | null
+  out_professor: string | null
+  out_mesa: string | null
+  out_sessao_ativa: boolean
+  out_modo_prova: boolean | null
+  out_restringir_ia: boolean | null
+  out_iniciada_em: string | null
+  out_termina_em: string | null
+  out_ultimo_sinal: string | null
+}
+
+/** As turmas onde o aluno já entrou. */
+export async function fetchMyTurmas(supabase: Client): Promise<MyTurma[]> {
+  const { data, error } = await supabase.rpc("minhas_turmas")
+  if (error) throw error
+  return ((data ?? []) as MyTurmaRow[]).map((row) => ({
+    id: row.out_turma_id,
+    name: row.out_nome,
+    code: row.out_codigo,
+    teacher: row.out_professor ?? "",
+    desk: row.out_mesa ?? "",
+    active: row.out_sessao_ativa,
+    examMode: row.out_modo_prova ?? false,
+    restrictAi: row.out_restringir_ia ?? false,
+    startedAt: row.out_iniciada_em,
+    endsAt: row.out_termina_em,
+    lastSeen: row.out_ultimo_sinal,
+  }))
+}
+
+/** O aluno tira da sua lista uma turma já encerrada. */
+export async function forgetTurma(supabase: Client, turmaId: string) {
+  const { error } = await supabase.rpc("esquecer_turma", { p_turma: turmaId })
+  if (error) throw error
+}
+
+/** Mensagem da conversa privada entre o aluno e os professores da turma. */
+export type PrivateMessage = { id: string; text: string; fromTeacher: boolean; author: string; at: string }
+
+export type PrivateMessageRow = { id: string; texto: string; autor_papel: string; autor_nome: string; created_at: string }
+
+export function rowToPrivateMessage(row: PrivateMessageRow): PrivateMessage {
+  return { id: row.id, text: row.texto, fromTeacher: row.autor_papel === "professor", author: row.autor_nome, at: row.created_at }
+}
+
+/** Conversa privada do aluno com os professores, desde o início desta sessão. */
+export async function fetchPrivateMessages(supabase: Client, studentId: string, since: string | null): Promise<PrivateMessage[]> {
+  let query = supabase.from("mensagens").select("id, texto, autor_papel, autor_nome, created_at").eq("aluno_id", studentId)
+  if (since) query = query.gte("created_at", since)
+  const { data, error } = await query.order("created_at", { ascending: false }).limit(100)
+  if (error) throw error
+  return ((data ?? []) as PrivateMessageRow[]).map(rowToPrivateMessage).reverse()
+}
+
+/** Pergunta privada do aluno aos professores (o autor é preenchido pela base de dados). */
+export async function sendPrivateMessage(supabase: Client, turmaId: string, studentId: string, text: string): Promise<PrivateMessage> {
+  const { data, error } = await supabase
+    .from("mensagens")
+    .insert({ turma_id: turmaId, aluno_id: studentId, texto: text })
+    .select("id, texto, autor_papel, autor_nome, created_at")
+    .single()
+  if (error) throw error
+  return rowToPrivateMessage(data as PrivateMessageRow)
 }
 
 // ─── Papel da conta (professor / aluno) ─────────────────────────────────────
