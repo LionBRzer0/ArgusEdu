@@ -55,7 +55,7 @@ await build({
   platform: "node",
   format: "cjs",
   target: "node22",
-  external: ["electron"],
+  external: ["electron", "koffi"],
 })
 await build({
   ...common,

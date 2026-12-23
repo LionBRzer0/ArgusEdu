@@ -213,7 +213,7 @@ async function startExam(info: StudentSession) {
         <button type="button" id="unlock-self" class="btn-ghost">Sair do bloqueio</button>
         <button type="button" id="leave-from-lock" class="btn-leave">Sair da supervisão</button>
       </div>
-      <p class="muted small">Enquanto o ecrã está bloqueado não dá para mudar de janela. Pode sair do bloqueio a qualquer momento: o professor é avisado.</p>
+      <p class="muted small">Enquanto o ecrã está bloqueado, a app fica por cima de tudo e volta logo à frente. Pode sair do bloqueio a qualquer momento: o professor é avisado.</p>
     </section>
     <section class="dialog hidden" id="leave-dialog" role="alertdialog" aria-labelledby="leave-title">
       <div class="card">
