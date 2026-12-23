@@ -224,29 +224,16 @@ export async function joinTurma(supabase: Client, code: string): Promise<Student
   }
 }
 
-/**
- * Código de saída da turma, para o professor libertar a app de um aluno sem rede.
- * Devolve null se a coluna ainda não existir (app-desktop.sql por executar): o resto do painel continua a funcionar.
- */
-export async function fetchExitCode(supabase: Client, turmaId: string): Promise<string | null> {
-  const { data, error } = await supabase.from("turmas").select("codigo_saida").eq("id", turmaId).maybeSingle()
-  const code = (data as { codigo_saida?: string } | null)?.codigo_saida
-  if (error || !code) return null
-  return `${code.slice(0, 4)}-${code.slice(4)}`
-}
-
-/** Hash do código de saída da turma (só para alunos da turma). A app guarda-o em memória durante a prova. */
-export async function fetchExitCodeHash(supabase: Client, turmaId: string): Promise<string | null> {
-  const { data, error } = await supabase.rpc("hash_codigo_saida", { p_turma: turmaId })
+/** O aluno saiu da supervisão (a app para de transmitir). O cartão do professor mostra «Saiu da supervisão». */
+export async function leaveSupervision(supabase: Client, turmaId: string) {
+  const { error } = await supabase.rpc("sair_da_supervisao", { p_turma: turmaId })
   if (error) throw error
-  return typeof data === "string" ? data : null
 }
 
-/** Mesmo cálculo que `hash_codigo_saida` no Supabase: sha256("<turma>:<CÓDIGO>"). */
-export async function hashExitCode(turmaId: string, code: string): Promise<string> {
-  const clean = code.toUpperCase().replace(/[^A-Z0-9]/g, "")
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${turmaId}:${clean}`))
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("")
+/** O aluno saiu do ecrã de bloqueio. O professor recebe um alerta. */
+export async function leaveLock(supabase: Client, turmaId: string) {
+  const { error } = await supabase.rpc("sair_do_bloqueio", { p_turma: turmaId })
+  if (error) throw error
 }
 
 /** Resposta ao batimento da app desktop: o estado real da sessão segundo a base de dados. */

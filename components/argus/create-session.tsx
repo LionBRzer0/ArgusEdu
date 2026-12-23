@@ -19,8 +19,8 @@ type RosterEntry = { name: string; email: string }
 
 /** O que a app ArgusEdu do aluno (Windows) faz durante a sessão. */
 const supervisionItems: { label: string; description: string; icon: typeof Lock }[] = [
-  { label: "Modo exame", description: "A app do aluno fica em ecrã inteiro, por cima de tudo, até encerrar", icon: Lock },
-  { label: "Alerta ao sair", description: "Aviso imediato se o aluno minimizar, trocar de janela ou fechar a app", icon: AppWindow },
+  { label: "Modo exame transparente", description: "O aluno aceita antes de entrar, vê sempre que está a partilhar e pode sair quando quiser", icon: Lock },
+  { label: "Avisos ao professor", description: "Se o aluno trocar de janela, parar a partilha, sair do bloqueio ou da supervisão", icon: AppWindow },
   { label: "Ecrã ao vivo", description: "Vê o ecrã de cada aluno e envia avisos ou o link da prova", icon: MonitorUp },
 ]
 

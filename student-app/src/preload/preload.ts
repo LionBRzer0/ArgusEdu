@@ -25,6 +25,7 @@ const bridge: ArgusBridge = {
   onDeepLink: (cb) => listen<string>(IPC.deepLink, cb),
   attention: () => ipcRenderer.send(IPC.attention),
   quit: () => ipcRenderer.send(IPC.quit),
+  onLeaveRequested: (cb) => listen<void>(IPC.leaveRequested, () => cb()),
 }
 
 contextBridge.exposeInMainWorld("argus", bridge)

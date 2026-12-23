@@ -13,6 +13,7 @@ export const IPC = {
   deepLink: "argus:deep-link",
   attention: "argus:attention",
   quit: "argus:quit",
+  leaveRequested: "argus:leave-requested",
 } as const
 
 /** Porta fixa do servidor local que recebe o regresso do login Google (tem de estar nas Redirect URLs do Supabase). */
@@ -21,19 +22,13 @@ export const OAUTH_REDIRECT_URL = `http://127.0.0.1:${OAUTH_PORT}/auth/callback`
 
 export type OAuthResult = { code: string } | { error: string }
 
-export type LockdownReport = {
-  active: boolean
-  /** Atalhos que o Windows deixou a app intercetar. */
-  blocked: string[]
-  /** Atalhos reservados pelo sistema (ex.: Ctrl+Alt+Del) que nenhuma app consegue bloquear. */
-  notBlocked: string[]
-}
+export type LockdownReport = { active: boolean }
 
 /** API exposta à interface pelo preload (window.argus). */
 export type ArgusBridge = {
   /** Abre o login Google no navegador do sistema e devolve o `code` PKCE. */
   oauth: (authUrl: string) => Promise<OAuthResult>
-  /** Liga/desliga o modo exame (kiosk, por cima de tudo, atalhos bloqueados). */
+  /** Liga/desliga o modo exame (ecrã inteiro, sem prender o aluno). */
   lockdown: (active: boolean) => Promise<LockdownReport>
   /** A janela de exame ganhou ou perdeu o foco do sistema operativo. */
   onFocusChange: (cb: (focused: boolean) => void) => () => void
@@ -54,6 +49,8 @@ export type ArgusBridge = {
   onDeepLink: (cb: (code: string) => void) => () => void
   /** Pisca a janela / traz para a frente (mensagem do professor). */
   attention: () => void
-  /** Fecha a app (recusado enquanto o modo exame estiver ativo). */
+  /** Fecha a app. Em modo exame, primeiro sai da supervisão (o professor é avisado). */
   quit: () => void
+  /** O aluno fechou a janela durante a prova: a interface pergunta se quer sair da supervisão. */
+  onLeaveRequested: (cb: () => void) => () => void
 }

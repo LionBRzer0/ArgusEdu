@@ -8,7 +8,7 @@ import { createClient } from "@/utils/supabase/client"
 
 const features = [
   { icon: Eye, title: "Estado ao vivo", text: "Veja quem está na prova, quem saiu da app e o ecrã de cada aluno." },
-  { icon: Lock, title: "Modo exame no computador do aluno", text: "A app ArgusEdu para Windows fica em ecrã inteiro até encerrar a sessão." },
+  { icon: Lock, title: "Modo exame transparente", text: "Na app ArgusEdu para Windows o aluno aceita a supervisão, vê sempre o que partilha e pode sair; o professor é avisado." },
   { icon: MonitorSmartphone, title: "Sessões com código ou QR", text: "Os alunos entram numa sala em segundos." },
 ]
 

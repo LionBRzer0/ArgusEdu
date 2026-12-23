@@ -5,7 +5,7 @@ Supervisão de provas em laboratório, em dois módulos ligados ao mesmo Supabas
 | Módulo | Pasta | Quem usa | O que faz |
 | --- | --- | --- | --- |
 | Painel do professor | raiz (Next.js, Vercel) | Professor | Cria sessões, mostra código/QR, vê o estado e o ecrã dos alunos em tempo real, envia avisos e o link da prova, bloqueia ecrãs e encerra a sessão. |
-| App do aluno | `student-app/` (Electron, Windows) | Aluno | Login Google, código da sala, modo exame (kiosk por cima de tudo), batimento + foco para o painel, partilha do ecrã, só sai quando o professor encerra. |
+| App do aluno | `student-app/` (Electron, Windows) | Aluno | Login Google, código da sala, consentimento, modo exame em ecrã inteiro, batimento + foco para o painel, partilha do ecrã. O aluno sai quando quiser e o professor é avisado. |
 
 ## 1. Supabase
 
@@ -44,12 +44,13 @@ pnpm student:build:win    # gera o instalador e o .exe portátil em student-app/
 
 O `.exe` portátil compila em Windows ou Linux (testado no Linux).
 
-### O que o modo exame bloqueia (e o que não consegue)
+### Modo exame transparente (não é spyware)
 
-- Janela em kiosk, por cima de tudo, sem barra de tarefas; outros monitores tapados a preto.
-- Atalhos intercetados enquanto o exame está ativo: Alt+Tab, Alt+F4, Alt+Esc, Ctrl+Esc, Win+D/E/R/S/Tab, F11, F12, Ctrl+R/W/Q/N/T, Ctrl+Shift+I, Print Screen.
-- Se a janela perder o foco ou for minimizada, volta à frente e o professor recebe um alerta.
+- **Consentimento antes de entrar:** o aluno vê o que é partilhado (o ecrã inteiro ao vivo, se está na janela da prova, se está ligado, nome e email), com quem (os professores da turma) e como sair. Só entra se aceitar. Nada é gravado; câmara, microfone, ficheiros e teclado não são usados.
+- **Sempre visível:** «O professor está a ver o seu ecrã» com um ponto vermelho enquanto transmite.
+- **O aluno controla:** «Parar partilha» / «Partilhar ecrã», «Sair do bloqueio» no ecrã de bloqueio e «Sair da supervisão» sempre visível (fechar a janela faz o mesmo, com confirmação). Funciona sem rede e sem código.
+- **O professor é avisado, não manda:** o cartão mostra «Sem partilha de ecrã», «Saiu do ecrã de bloqueio» ou «Saiu da supervisão» (com notificação). Sem rede, mostra «Sem sinal da app» ao fim de ~35 s.
+- **Ao sair, para tudo:** a captura do ecrã termina, os canais fecham e o batimento para. Um batimento atrasado não volta a pôr o aluno online.
+- Ecrã inteiro e o ecrã não adormece; não há kiosk, «sempre por cima», atalhos do sistema bloqueados nem roubo de foco. Só F5, Ctrl+R e as ferramentas de programador ficam desligadas (perdiam o estado da prova).
 - A página da prova só navega dentro do site do link enviado pelo professor (com os seus subdomínios, ex.: docs.google.com e accounts.google.com). Para permitir outro site (ex.: o login da Microsoft), envie também esse link.
-- Sem rede há mais de 1 minuto, aparece «Sair com código do professor»: o professor escreve no computador do aluno o **código de saída** do painel (escondido até clicar).
-- A app não fecha nem sai do kiosk até a **base de dados** confirmar que a sessão foi encerrada (ou que o aluno foi removido). Uma mensagem de Realtime falsificada não chega.
-- **Não é possível bloquear a partir de uma app sem privilégios:** Ctrl+Alt+Del (e o Gestor de Tarefas), Win+L e o botão de energia. Se o aluno matar a app, o batimento para e o painel mostra «Sem sinal da app» em ~35 s. Para bloquear também isso é preciso uma conta de exame do Windows (Acesso Atribuído / política de grupo).
+- Encerrar a sessão ou desbloquear só vale quando a **base de dados** o confirma; uma mensagem de Realtime falsificada não chega.

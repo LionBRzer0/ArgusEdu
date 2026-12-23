@@ -67,7 +67,7 @@ export function DeskCard({ student, selected, onOpen, onToggleLock }: DeskCardPr
           {isOffline ? (
             <div className="flex size-full flex-col items-center justify-center gap-1.5 text-muted-foreground">
               <MonitorOff className="size-5" aria-hidden="true" />
-              <span className="text-[11px]">Sem sinal</span>
+              <span className="text-[11px]">{student.alertReason ?? "Sem sinal"}</span>
             </div>
           ) : (
             <>

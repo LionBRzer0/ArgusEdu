@@ -1,6 +1,6 @@
 import { createClient, type Session } from "@supabase/supabase-js"
 import type { StudentSession } from "@/lib/classroom-data"
-import { fetchExitCodeHash, fetchMyRole, hashExitCode, joinTurma, saveMyRole } from "@/lib/classroom-db"
+import { fetchMyRole, joinTurma, saveMyRole } from "@/lib/classroom-db"
 import { OAUTH_REDIRECT_URL, type ArgusBridge } from "../shared/bridge"
 import { ExamSession, type EndReason } from "./exam-session"
 
@@ -13,8 +13,6 @@ declare global {
 const bridge = window.argus
 const root = document.getElementById("app")!
 const LAST_CODE_KEY = "argus:ultimo-codigo"
-/** Sem rede há mais do que isto, o professor pode libertar a app com o código de saída. */
-const OFFLINE_EXIT_MS = 60_000
 
 const configured = __SUPABASE_URL__.startsWith("http") && __SUPABASE_ANON_KEY__.length > 0
 const supabase = createClient(configured ? __SUPABASE_URL__ : "https://config-em-falta.supabase.co", __SUPABASE_ANON_KEY__ || "x", {
@@ -128,9 +126,7 @@ function showJoin(notice?: string, error?: string) {
       <label for="code">Código da sala</label>
       <input id="code" class="code" autocomplete="off" spellcheck="false" placeholder="K7X-92Q" value="${esc(formatCode(code))}" />
       ${error ? `<p class="error" role="alert">${esc(error)}</p>` : ""}
-      <p class="muted small">Ao entrar, a app fica em ecrã inteiro e bloqueada até o professor encerrar a sessão.
-      O professor vê o seu ecrã e é avisado se tentar sair.</p>
-      <button id="enter" type="submit" class="btn-primary">Entrar e iniciar modo exame</button>
+      <button id="enter" type="submit" class="btn-primary">Continuar</button>
       <div class="row">
         <button id="logout" type="button" class="btn-ghost">Trocar de conta</button>
         <button id="quit" type="button" class="btn-ghost">Fechar</button>
@@ -141,16 +137,40 @@ function showJoin(notice?: string, error?: string) {
   input.oninput = () => (input.value = formatCode(input.value))
   $("#logout").onclick = () => void supabase.auth.signOut()
   $("#quit").onclick = () => bridge.quit()
-  $("#join").onsubmit = async (event) => {
+  $("#join").onsubmit = (event) => {
     event.preventDefault()
     const value = formatCode(input.value)
     if (value.length < 7) return
-    const button = $("#enter") as HTMLButtonElement
+    showConsent(value)
+  }
+}
+
+/** Antes de entrar: o aluno vê exatamente o que é partilhado, com quem, e como sair. Só entra se aceitar. */
+function showConsent(code: string) {
+  screen(`<div class="stack">
+      <h1>Antes de entrar na sala ${esc(code)}</h1>
+      <p class="muted">Enquanto estiver na prova, os professores desta turma veem:</p>
+      <ul class="consent">
+        <li><strong>O seu ecrã, ao vivo</strong> (o ecrã inteiro, não só esta app). Não é gravado.</li>
+        <li><strong>Se está nesta janela</strong> ou se mudou para outra / minimizou.</li>
+        <li><strong>Se está ligado</strong>, o seu nome e o email da conta Google.</li>
+      </ul>
+      <p class="muted">Não é recolhido mais nada: nem câmara, nem microfone, nem ficheiros, nem o que escreve.</p>
+      <p class="muted"><strong>Pode sair quando quiser</strong> com o botão «Sair da supervisão» (sempre visível)
+      ou fechando a janela. Também pode parar a partilha do ecrã ou sair de um bloqueio. O professor é avisado.
+      Ao sair, a app deixa de transmitir na hora.</p>
+      <button id="accept" class="btn-primary">Aceito, entrar na prova</button>
+      <button id="back" class="btn-ghost">Voltar</button>
+      <p id="consent-error" class="error" role="alert"></p>
+    </div>`)
+  $("#back").onclick = () => showJoin()
+  $("#accept").onclick = async () => {
+    const button = $("#accept") as HTMLButtonElement
     button.disabled = true
     button.textContent = "A entrar…"
     try {
-      const joined = await joinTurma(supabase, value)
-      localStorage.setItem(LAST_CODE_KEY, value)
+      const joined = await joinTurma(supabase, code)
+      localStorage.setItem(LAST_CODE_KEY, code)
       pendingCode = ""
       await startExam(joined)
     } catch (err) {
@@ -171,26 +191,33 @@ async function startExam(info: StudentSession) {
           <div class="muted small">${esc(info.name)} · Mesa ${esc(info.desk)}</div>
         </div>
         <span class="pill" id="sharing"><span class="dot"></span>A preparar o ecrã…</span>
+        <button type="button" id="toggle-share" class="btn-ghost small">Parar partilha</button>
         <span class="pill" id="connection"><span class="dot ok"></span>Ligado</span>
-        <button type="button" id="offline-exit" class="btn-ghost small hidden">Sair com código do professor</button>
+        <button type="button" id="leave" class="btn-leave small">Sair da supervisão</button>
       </div>
-      <form id="exit-form" class="exit-form hidden">
-        <span class="muted small">Sem ligação ao servidor. O professor pode libertar esta app com o código de saída do painel.</span>
-        <input id="exit-code" class="exit-code" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX" />
-        <button type="submit" class="btn-primary">Libertar</button>
-        <button type="button" id="exit-cancel" class="btn-ghost">Cancelar</button>
-        <span id="exit-error" class="error"></span>
-      </form>
       <div class="messages" id="messages"></div>
     </header>
     <section class="waiting" id="waiting">
       <h2>Modo exame ativo</h2>
       <p class="muted">Aguarde: o professor vai enviar a prova ou instruções.<br />
-      A app só sai deste modo quando o professor encerrar a sessão.</p>
+      O professor está a ver o seu ecrã. Pode sair a qualquer momento em «Sair da supervisão».</p>
     </section>
     <section class="lock hidden" id="lock" role="alertdialog" aria-labelledby="lock-title">
       <h2 id="lock-title">Ecrã bloqueado</h2>
       <p class="muted">O professor bloqueou o seu ecrã. Aguarde as instruções.</p>
+      <div class="row">
+        <button type="button" id="unlock-self" class="btn-ghost">Sair do bloqueio</button>
+        <button type="button" id="leave-from-lock" class="btn-leave">Sair da supervisão</button>
+      </div>
+      <p class="muted small">O professor é avisado se sair.</p>
+    </section>
+    <section class="dialog hidden" id="leave-dialog" role="alertdialog" aria-labelledby="leave-title">
+      <div class="card">
+        <h1 id="leave-title">Sair da supervisão?</h1>
+        <p class="muted">A partilha do ecrã para na hora e o professor é avisado de que saiu. Pode voltar a entrar com o código da sala.</p>
+        <button type="button" id="leave-confirm" class="btn-leave">Sair da supervisão</button>
+        <button type="button" id="leave-cancel" class="btn-ghost">Continuar na prova</button>
+      </div>
     </section>`
 
   const header = $("#header")
@@ -199,8 +226,10 @@ async function startExam(info: StudentSession) {
 
   let examUrlOpen = false
   let locked = false
-  let lastOnline = Date.now()
-  let exitHash: string | null = null
+  let dialogOpen = false
+
+  /** A página da prova é uma vista nativa por cima do HTML: esconde-a quando há algo à frente. */
+  const updateExamView = () => bridge.exam.setVisible(examUrlOpen && !locked && !dialogOpen)
 
   function showMessage(html: string, kind = "") {
     const item = document.createElement("div")
@@ -212,45 +241,44 @@ async function startExam(info: StudentSession) {
     while ($("#messages").children.length > 3) $("#messages").lastElementChild?.remove()
   }
 
+  function askToLeave() {
+    dialogOpen = true
+    $("#leave-dialog").classList.remove("hidden")
+    updateExamView()
+  }
+  $("#leave").onclick = askToLeave
+  $("#leave-from-lock").onclick = askToLeave
+  $("#leave-cancel").onclick = () => {
+    dialogOpen = false
+    $("#leave-dialog").classList.add("hidden")
+    updateExamView()
+  }
+  $("#leave-confirm").onclick = () => void endExam("left")
+  $("#unlock-self").onclick = () => void exam?.leaveLock()
+  $("#toggle-share").onclick = async () => {
+    const button = $("#toggle-share") as HTMLButtonElement
+    button.disabled = true
+    await exam?.setSharing(!exam.sharing)
+    button.disabled = false
+  }
+
   const stopBlocked = bridge.exam.onBlocked((host) =>
     showMessage(`<strong>Bloqueado:</strong><span>${esc(host)} não faz parte da prova.</span>`, "blocked"),
   )
-
-  // Sem rede: o professor liberta a app escrevendo o código de saída (verificado aqui, sem servidor)
-  const offlineTimer = setInterval(() => {
-    const offline = Date.now() - lastOnline > OFFLINE_EXIT_MS
-    $("#offline-exit").classList.toggle("hidden", !offline || !exitHash)
-    if (!offline) $("#exit-form").classList.add("hidden")
-  }, 2000)
-  $("#offline-exit").onclick = () => {
-    $("#exit-form").classList.remove("hidden")
-    ;($("#exit-code") as HTMLInputElement).focus()
-  }
-  $("#exit-cancel").onclick = () => $("#exit-form").classList.add("hidden")
-  $("#exit-form").onsubmit = async (event) => {
-    event.preventDefault()
-    const input = $("#exit-code") as HTMLInputElement
-    if (exitHash && (await hashExitCode(info.turmaId, input.value)) === exitHash) {
-      void endExam("offline")
-    } else {
-      $("#exit-error").textContent = "Código errado."
-      input.value = ""
-    }
-  }
+  const stopLeaveRequests = bridge.onLeaveRequested(askToLeave) // fechar a janela também pergunta
   cleanupExam = () => {
     stopBlocked()
-    clearInterval(offlineTimer)
+    stopLeaveRequests()
   }
 
-  const report = await bridge.lockdown(true)
-  if (report.notBlocked.length) console.info("Atalhos que o sistema não deixa bloquear:", report.notBlocked.join(", "))
+  await bridge.lockdown(true)
 
   exam = new ExamSession(supabase, bridge, info, {
     onLock(next) {
       if (next === locked) return
       locked = next
       $("#lock").classList.toggle("hidden", !locked)
-      bridge.exam.setVisible(examUrlOpen && !locked)
+      updateExamView()
     },
     onMessage(text) {
       showMessage(`<strong>Professor:</strong><span>${esc(text)}</span>`)
@@ -259,50 +287,51 @@ async function startExam(info: StudentSession) {
     async onOpenUrl(url) {
       examUrlOpen = await bridge.exam.open(url)
       $("#waiting").classList.toggle("hidden", examUrlOpen)
-      bridge.exam.setVisible(examUrlOpen && !locked)
+      updateExamView()
     },
     onConnection(online) {
-      if (online) lastOnline = Date.now()
       $("#connection").innerHTML = online
         ? `<span class="dot ok"></span>Ligado`
         : `<span class="dot bad"></span>Sem ligação`
     },
     onSharing(sharing) {
       $("#sharing").innerHTML = sharing
-        ? `<span class="dot ok"></span>Ecrã partilhado`
-        : `<span class="dot bad"></span>Ecrã não partilhado`
+        ? `<span class="dot live"></span>O professor está a ver o seu ecrã`
+        : `<span class="dot"></span>Ecrã não partilhado`
+      $("#toggle-share").textContent = sharing ? "Parar partilha" : "Partilhar ecrã"
     },
     onEnded(reason) {
       void endExam(reason)
     },
   })
   await exam.start()
-  exitHash = await fetchExitCodeHash(supabase, info.turmaId).catch(() => null)
 }
 
-async function endExam(reason: EndReason | "offline") {
+async function endExam(reason: EndReason) {
   const current = exam
   exam = null
   cleanupExam?.()
   cleanupExam = null
-  // stop() marca logo a sessão como terminada; liberta o ecrã sem esperar pela rede (pode não haver)
-  const stopping = current?.stop().catch((error) => console.warn("Erro ao fechar a sessão", error))
+  if (reason === "left") {
+    await current?.leave() // para a transmissão já e avisa o professor (no máximo 3 s)
+  } else {
+    void current?.stop().catch((error) => console.warn("Erro ao fechar a sessão", error))
+  }
   bridge.exam.close()
   await bridge.lockdown(false)
-  void stopping
   showJoin(
     reason === "ended"
       ? "O professor encerrou a sessão. Já pode fechar a app."
       : reason === "removed"
         ? "O professor removeu-o da sala."
-        : "App libertada pelo professor (sem ligação ao servidor).",
+        : "Saiu da supervisão. A partilha do ecrã parou e o professor foi avisado.",
   )
 }
 
 // ─── Arranque ───────────────────────────────────────────────────────────────
 
 async function route() {
-  if (exam) return // nunca sai do modo exame por mudanças de sessão
+  if (exam) return // mudanças de sessão (ex.: renovar o token) não tiram o aluno da prova
   if (!session) return showLogin()
   try {
     const role = await fetchMyRole(supabase)

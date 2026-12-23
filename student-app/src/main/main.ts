@@ -64,9 +64,9 @@ handleDeepLink(process.argv.find((arg) => arg.startsWith(`${PROTOCOL}://`)))
 // ─── Janela principal ───────────────────────────────────────────────────────
 
 function hardenWebContents(contents: WebContents) {
-  // Teclas de sistema/devtools bloqueadas enquanto o modo exame estiver ativo
+  // Recarregar a interface a meio da prova perdia o estado; o resto do teclado funciona normalmente
   contents.on("before-input-event", (event, input) => {
-    if (lockdown.active && isBlockedInput(input)) event.preventDefault()
+    if (isBlockedInput(input)) event.preventDefault()
   })
 }
 
@@ -104,35 +104,23 @@ function createWindow() {
     }
   })
 
-  // Foco: o professor é avisado na hora se o aluno sair da janela de exame
+  // Foco: o professor é avisado se o aluno sair da janela de exame (a app não o impede)
   const sendFocus = (focused: boolean) => win?.webContents.send(IPC.focusChanged, focused)
   win.on("focus", () => sendFocus(true))
-  win.on("blur", () => {
-    sendFocus(false)
-    if (lockdown.active) setTimeout(() => lockdown.refocus(), 150)
-  })
-  win.on("minimize", () => {
-    sendFocus(false)
-    if (lockdown.active) setTimeout(() => lockdown.refocus(), 50)
-  })
-  win.on("leave-full-screen", () => lockdown.active && lockdown.refocus())
+  win.on("blur", () => sendFocus(false))
+  win.on("minimize", () => sendFocus(false))
+  win.on("restore", () => win?.isFocused() && sendFocus(true))
   win.on("resize", layoutExamView)
+  // Fechar a janela durante a prova = pedir para sair da supervisão (a interface confirma e avisa o professor)
   win.on("close", (event) => {
-    if (lockdown.active && !quitting) event.preventDefault()
+    if (!lockdown.active || quitting) return
+    event.preventDefault()
+    win?.webContents.send(IPC.leaveRequested)
   })
   win.on("closed", () => {
     win = null
     examView = null
   })
-
-  // Verificação extra a cada segundo (há formas de perder o foco que não geram "blur")
-  setInterval(() => {
-    if (!lockdown.active || !win || win.isDestroyed()) return
-    if (!win.isFocused() || win.isMinimized()) {
-      sendFocus(false)
-      lockdown.refocus()
-    }
-  }, 1000)
 
   void win.loadFile(path.join(__dirname, "renderer", "index.html"))
 }
@@ -312,7 +300,11 @@ ipcMain.handle(IPC.iceServers, async (event, accessToken: string) => {
 })
 
 ipcMain.on(IPC.quit, (event) => {
-  if (!fromMainWindow(event) || lockdown.active) return
+  if (!fromMainWindow(event)) return
+  if (lockdown.active) {
+    win?.webContents.send(IPC.leaveRequested) // sai primeiro da supervisão
+    return
+  }
   quitting = true
   app.quit()
 })
@@ -320,12 +312,12 @@ ipcMain.on(IPC.quit, (event) => {
 // ─── Arranque ───────────────────────────────────────────────────────────────
 
 app.on("before-quit", (event) => {
-  if (lockdown.active && !quitting) event.preventDefault()
+  if (!lockdown.active || quitting) return
+  event.preventDefault()
+  win?.webContents.send(IPC.leaveRequested)
 })
 
-app.on("window-all-closed", () => {
-  if (!lockdown.active) app.quit()
-})
+app.on("window-all-closed", () => app.quit())
 
 app.whenReady().then(() => {
   if (!gotLock) return

@@ -1,12 +1,12 @@
 import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js"
 import type { StudentSession } from "@/lib/classroom-data"
-import { sendHeartbeat, type HeartbeatResult } from "@/lib/classroom-db"
+import { leaveLock, leaveSupervision, sendHeartbeat, type HeartbeatResult } from "@/lib/classroom-db"
 import { ALL_STUDENTS, COMMAND_EVENT, commandTopic, parseEnvelope, type Command } from "@/lib/commands"
 import { openBroadcastChannel } from "@/lib/realtime-channel"
 import type { ArgusBridge } from "../shared/bridge"
 import { ScreenBroadcaster } from "./screen-broadcaster"
 
-export type EndReason = "ended" | "removed"
+export type EndReason = "ended" | "removed" | "left"
 
 export type ExamEvents = {
   onLock: (locked: boolean) => void
@@ -20,7 +20,7 @@ export type ExamEvents = {
 const HEARTBEAT_MS = 10_000
 /** Depois de sair da janela, o alerta fica pelo menos este tempo no painel do professor. */
 const MIN_ALERT_MS = 5_000
-/** Logo depois de entrar em kiosk o Windows mexe no foco; ignoramos esse primeiro instante. */
+/** Logo depois de entrar em ecrã inteiro o Windows mexe no foco; ignoramos esse primeiro instante. */
 const LOCKDOWN_GRACE_MS = 2_000
 
 /**
@@ -78,6 +78,35 @@ export class ExamSession {
     void this.screen.start()
     void this.beat()
     this.heartbeatTimer = setInterval(() => void this.beat(), HEARTBEAT_MS)
+  }
+
+  get sharing() {
+    return this.screen.sharing
+  }
+
+  /** O aluno para ou retoma a partilha do ecrã. O professor vê o estado no cartão. */
+  async setSharing(on: boolean) {
+    if (on) await this.screen.resume()
+    else this.screen.pause()
+    await this.beat()
+  }
+
+  /** O aluno sai do ecrã de bloqueio sozinho: desbloqueia na hora e o professor recebe um alerta. */
+  async leaveLock() {
+    this.events.onLock(false)
+    await leaveLock(this.supabase, this.info.turmaId).catch((error) => console.warn("Não foi possível avisar o professor", error))
+  }
+
+  /**
+   * O aluno sai da supervisão: para já a transmissão e os batimentos e avisa o professor.
+   * Não espera mais de 3 s pela rede (sem ligação, o professor vê «sem sinal» ao fim de ~35 s).
+   */
+  async leave() {
+    const stopping = this.stop()
+    const notify = leaveSupervision(this.supabase, this.info.turmaId).catch((error) =>
+      console.warn("Não foi possível avisar o professor", error),
+    )
+    await Promise.race([Promise.all([stopping, notify]), new Promise((r) => setTimeout(r, 3000))])
   }
 
   /** Para tudo sem libertar o ecrã (isso é com quem chamou). */

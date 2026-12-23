@@ -13,6 +13,8 @@ export class ScreenBroadcaster {
   private pending = new Map<string, RTCIceCandidateInit[]>() // candidatos que chegaram cedo demais
   private retryTimer: ReturnType<typeof setTimeout> | null = null
   private stopped = false
+  /** O aluno parou a partilha: não volta a capturar sozinho. */
+  private paused = false
 
   constructor(
     private readonly supabase: SupabaseClient,
@@ -52,12 +54,27 @@ export class ScreenBroadcaster {
     this.channel = null
   }
 
+  /** O aluno para a partilha (o professor vê «Sem partilha de ecrã»). */
+  pause() {
+    this.paused = true
+    if (this.retryTimer) clearTimeout(this.retryTimer)
+    const wasSharing = this.stream !== null
+    this.dropStream()
+    if (wasSharing) this.send({ type: "stopped" })
+  }
+
+  /** O aluno volta a partilhar. */
+  async resume() {
+    this.paused = false
+    await this.capture()
+  }
+
   private send(payload: Signal) {
     sendSignal(this.channel, payload)
   }
 
   private async capture() {
-    if (this.stopped || this.stream) return
+    if (this.stopped || this.paused || this.stream) return
     try {
       // Poucas imagens por segundo: chega para vigiar e poupa a rede da escola
       const stream = await navigator.mediaDevices.getDisplayMedia({
@@ -84,7 +101,7 @@ export class ScreenBroadcaster {
   }
 
   private scheduleRetry(ms: number) {
-    if (this.stopped) return
+    if (this.stopped || this.paused) return
     if (this.retryTimer) clearTimeout(this.retryTimer)
     this.retryTimer = setTimeout(() => void this.capture(), ms)
   }

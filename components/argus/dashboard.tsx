@@ -14,7 +14,6 @@ import { HEARTBEAT_STALE_MS, type Student, type Turma } from "@/lib/classroom-da
 import {
   deleteStudent,
   deleteTurma,
-  fetchExitCode,
   fetchStudents,
   fetchTurma,
   rowToStudent,
@@ -106,11 +105,6 @@ export function Dashboard({ turmaId, onCreate, onBack, onDeleted }: DashboardPro
   }, [staleIds])
 
   const loadedId = turma?.id ?? null
-  const [exitCode, setExitCode] = useState<string | null>(null)
-  useEffect(() => {
-    setExitCode(null)
-    if (loadedId) void fetchExitCode(supabase, loadedId).then(setExitCode)
-  }, [supabase, loadedId])
   const selected = shown.find((s) => s.id === selectedId) ?? null
   const commands = useTeacherCommands(supabase, loadedId)
 
@@ -163,11 +157,13 @@ export function Dashboard({ turmaId, onCreate, onBack, onDeleted }: DashboardPro
           const incoming = rowToStudent(payload.new as AlunoRow)
           // Aluno saiu da app de exame ou parou a partilha: avisa o professor (o cartão também fica vermelho)
           const previous = studentsRef.current.find((s) => s.id === incoming.id)
+          // O aluno pode sair da supervisão quando quiser: fica offline com o motivo (ex.: «Saiu da supervisão»)
+          const leftSupervision = incoming.status === "offline" && Boolean(incoming.alertReason)
           if (
-            incoming.status === "alert" &&
+            (incoming.status === "alert" || leftSupervision) &&
             previous &&
             previous.status !== "offline" &&
-            (previous.status !== "alert" || previous.alertReason !== incoming.alertReason)
+            (previous.status !== incoming.status || previous.alertReason !== incoming.alertReason)
           ) {
             const time = new Date().toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" })
             toast.warning(`${incoming.name} (${incoming.desk})`, {
@@ -344,7 +340,6 @@ export function Dashboard({ turmaId, onCreate, onBack, onDeleted }: DashboardPro
           sessionName={turma.name}
           roomCode={turma.code}
           teacherCode={turma.teacherCode}
-          exitCode={exitCode}
           canDelete={userId !== null && userId === turma.ownerId}
           teacherName={myName}
           teacherAvatar={myAvatar}

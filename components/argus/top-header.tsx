@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { ArrowLeft, Clock, Copy, Eye, EyeOff, PowerOff, ShieldCheck, Trash2 } from "lucide-react"
+import { ArrowLeft, Clock, Copy, PowerOff, ShieldCheck, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 import { ConfirmButton } from "@/components/argus/confirm-button"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
@@ -14,8 +14,6 @@ type TopHeaderProps = {
   sessionName: string
   roomCode: string
   teacherCode: string
-  /** Liberta a app de um aluno que ficou sem rede (o professor escreve-o no computador do aluno). */
-  exitCode: string | null
   /** Só quem criou a turma a pode apagar. */
   canDelete: boolean
   teacherName: string
@@ -72,32 +70,6 @@ function RoomCode({
   )
 }
 
-/** Código de saída: escondido por omissão (o painel pode estar projetado para a turma). */
-function ExitCode({ code }: { code: string }) {
-  const [shown, setShown] = useState(false)
-  useEffect(() => {
-    if (!shown) return
-    const id = setTimeout(() => setShown(false), 15000)
-    return () => clearTimeout(id)
-  }, [shown])
-
-  return (
-    <button
-      type="button"
-      onClick={() => setShown((v) => !v)}
-      title="Liberta a app de um aluno que ficou sem rede há mais de 1 minuto. Escreva-o no computador do aluno."
-      aria-label={shown ? `Código de saída ${code}. Clique para esconder` : "Mostrar o código de saída"}
-      className="hidden items-center gap-2.5 rounded-lg border bg-card px-3 py-1.5 text-left transition-colors hover:border-primary/40 xl:flex"
-    >
-      <span className="flex flex-col leading-tight">
-        <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Código de saída</span>
-        <span className="font-mono text-sm font-semibold tracking-[0.15em]">{shown ? code : "••••-••••"}</span>
-      </span>
-      {shown ? <EyeOff className="size-3.5 text-muted-foreground" aria-hidden="true" /> : <Eye className="size-3.5 text-muted-foreground" aria-hidden="true" />}
-    </button>
-  )
-}
-
 function SessionTimer({ running, startedAt, endedAt }: { running: boolean; startedAt: string; endedAt: string | null }) {
   const [now, setNow] = useState(() => Date.now())
 
@@ -133,7 +105,6 @@ export function TopHeader({
   sessionName,
   roomCode,
   teacherCode,
-  exitCode,
   canDelete,
   teacherName,
   teacherAvatar,
@@ -164,7 +135,6 @@ export function TopHeader({
         <div className="ml-auto flex items-center gap-3">
           <RoomCode code={roomCode} />
           <RoomCode code={teacherCode} label="Código de professor" className="hidden lg:flex" />
-          {exitCode && <ExitCode code={exitCode} />}
           <SessionTimer running={sessionActive} startedAt={startedAt} endedAt={endedAt} />
 
           <Button variant="destructive" onClick={onEndSession} disabled={!sessionActive} className="h-9 gap-2 px-3">

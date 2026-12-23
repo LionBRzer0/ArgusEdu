@@ -56,6 +56,10 @@ input.code:focus { outline: 2px solid rgba(52, 211, 153, 0.5); }
 .hidden { display: none !important; }
 .stack { display: flex; flex-direction: column; gap: 16px; }
 .message.blocked { background: rgba(248, 113, 113, 0.12); border-color: rgba(248, 113, 113, 0.4); color: #fecaca; }
-.exit-form { display: flex; align-items: center; gap: 10px; padding: 0 16px 10px; flex-wrap: wrap; }
-.exit-code { height: 36px; width: 140px; border-radius: 8px; border: 1px solid var(--border); background: #0c0c0f; color: var(--fg); text-align: center; font: 600 16px ui-monospace, Consolas, monospace; letter-spacing: 0.15em; text-transform: uppercase; }
 button.small { padding: 4px 10px; font-size: 12px; }
+.btn-leave { background: rgba(248, 113, 113, 0.15); color: #fecaca; border-color: rgba(248, 113, 113, 0.45); }
+.dot.live { background: var(--danger); animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.35; } }
+.consent { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; line-height: 1.45; }
+.dialog { position: fixed; inset: 0; z-index: 60; background: rgba(9, 9, 11, 0.85); display: flex; align-items: center; justify-content: center; padding: 24px; }
+.lock .row { display: flex; gap: 8px; }
