@@ -1,7 +1,7 @@
 {
   "name": "argusedu-student",
   "productName": "ArgusEdu Aluno",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "App desktop do aluno ArgusEdu: modo exame ligado ao painel do professor.",
   "private": true,
   "main": "dist/main.js",

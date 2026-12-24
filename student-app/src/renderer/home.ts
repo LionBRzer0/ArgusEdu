@@ -1,7 +1,7 @@
 import type { MyTurma } from "@/lib/classroom-db"
 import { mountCalculator } from "./calculator"
 import { appearance, applyAppearance, type Appearance, type Note, type PersonalStore, type Task } from "./local"
-import { $, brand, errorMessage, esc, formatCode, formatDay, formatDuration, formatTime, icon, root, toneOf, type IconName } from "./ui"
+import { $, brand, errorMessage, esc, formatCode, formatDay, formatDuration, formatMoment, icon, root, toneOf, type IconName } from "./ui"
 
 export type HomePage = "inicio" | "turmas" | "notas" | "estudar" | "privacidade" | "definicoes"
 
@@ -248,9 +248,9 @@ export class Home {
   private cover(t: MyTurma) {
     const when = t.active
       ? t.endsAt
-        ? `Termina às ${formatTime(t.endsAt)}`
+        ? `Termina ${formatMoment(t.endsAt)}`
         : t.startedAt
-          ? `Começou às ${formatTime(t.startedAt)}`
+          ? `Começou ${formatMoment(t.startedAt)}`
           : "Aberta"
       : t.lastSeen
         ? `Última vez ${formatDay(t.lastSeen)}`
@@ -275,7 +275,7 @@ export class Home {
       ["A sua mesa", t.desk || "Por atribuir"],
       ["Estado", t.active ? `${t.examMode ? "Prova" : "Aula"} a decorrer` : "Encerrada"],
     ]
-    if (t.active && t.endsAt) facts.push(["Termina", formatDay(t.endsAt)])
+    if (t.active && t.endsAt) facts.push(["Termina", formatMoment(t.endsAt)])
     if (t.active) facts.push(["Uso de IA", t.restrictAi ? "Bloqueado pelo professor" : "Sem bloqueio"])
     if (t.lastSeen) facts.push(["Última vez", formatDay(t.lastSeen)])
     return `<button type="button" id="close-turma" class="btn-ghost small">${icon("back")}Todas as turmas</button>

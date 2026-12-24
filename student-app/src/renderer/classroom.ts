@@ -3,7 +3,7 @@ import type { HeartbeatResult, PrivateMessage } from "@/lib/classroom-db"
 import type { ArgusBridge } from "../shared/bridge"
 import { mountCalculator } from "./calculator"
 import type { PersonalStore, QuestionState } from "./local"
-import { $, brand, errorMessage, esc, formatDuration, formatTime, icon, root, type IconName } from "./ui"
+import { $, brand, errorMessage, esc, formatDuration, formatElapsed, formatMoment, formatTime, icon, root, type IconName } from "./ui"
 
 type ToolId = "professor" | "materiais" | "questoes" | "notas" | "calculadora"
 
@@ -236,7 +236,7 @@ export class ClassroomScreen {
       if (before) {
         this.message(
           state.endsAt
-            ? `<strong>Novo tempo:</strong><span>termina às ${formatTime(state.endsAt)}.</span>`
+            ? `<strong>Novo tempo:</strong><span>termina ${formatMoment(state.endsAt)}.</span>`
             : `<strong>Sem hora de fim:</strong><span>o professor encerra quando quiser.</span>`,
         )
       }
@@ -388,13 +388,13 @@ export class ClassroomScreen {
     if (left === null) {
       set("#clock", formatTime(this.now()))
       set("#time-label", `${kind} a decorrer há`)
-      set("#time-value", formatDuration(elapsed))
-      set("#time-note", `Começou às ${formatTime(started)}. O professor não marcou hora de fim.`)
+      set("#time-value", formatElapsed(elapsed))
+      set("#time-note", `Começou ${formatMoment(started)}. O professor não marcou hora de fim.`)
     } else {
       set("#clock", left > 0 ? `Faltam ${formatDuration(left)}` : "A terminar…")
       set("#time-label", left > 0 ? "Tempo que falta" : "Tempo terminado")
       set("#time-value", formatDuration(left))
-      set("#time-note", `${kind} das ${formatTime(started)} às ${formatTime(this.state!.endsAt!)}. No fim, tudo para sozinho.`)
+      set("#time-note", `Começou ${formatMoment(started)} e termina ${formatMoment(this.state!.endsAt!)}. No fim, tudo para sozinho.`)
       const total = left + elapsed
       $("#progress > div").style.width = `${Math.min(100, Math.max(0, total > 0 ? (elapsed / total) * 100 : 100))}%`
       for (const minutes of TIME_WARNINGS) {
