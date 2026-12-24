@@ -1,128 +1,78 @@
 "use client"
 
-import { useState } from "react"
-import { Eye, GraduationCap, Lock, MonitorSmartphone, Presentation, ShieldCheck } from "lucide-react"
+import { useEffect, useState } from "react"
+import { AlertTriangle, BotOff, DoorOpen, Download, Eye, Timer } from "lucide-react"
 import { BrandMark, GoogleIcon } from "@/components/argus/brand"
-import { Button } from "@/components/ui/button"
-import { cn } from "@/lib/utils"
+import { Button, buttonVariants } from "@/components/ui/button"
+import { DOWNLOAD_PATH } from "@/lib/site"
 import { createClient } from "@/utils/supabase/client"
 
-export type LoginRole = "professor" | "student"
-
-export const ROLE_STORAGE_KEY = "argus:role"
-
-const roles: { id: LoginRole; label: string; hint: string; icon: typeof Presentation }[] = [
-  { id: "professor", label: "Sou Professor", hint: "Criar e monitorar sessões", icon: Presentation },
-  { id: "student", label: "Sou Aluno", hint: "Entrar numa sessão", icon: GraduationCap },
-]
-
 const features = [
-  { icon: Eye, title: "Monitoramento em tempo real", text: "Veja todas as telas do laboratório num só painel." },
-  { icon: Lock, title: "Controle de estações", text: "Bloqueie navegadores, apps e ferramentas de IA." },
-  { icon: MonitorSmartphone, title: "Sessões com código ou QR", text: "Os alunos entram numa sala em segundos." },
+  { icon: Timer, title: "Acaba à hora certa", text: "Escolha a duração e a sessão encerra sozinha, mesmo com o painel fechado." },
+  { icon: Eye, title: "A turma num ecrã", text: "Quem está na app, quem saiu, quem pede ajuda e o ecrã de cada aluno ao vivo." },
+  { icon: BotOff, title: "Provas sem IA", text: "Bloqueie os sites de IA na app e saiba se alguém abrir uma ferramenta no PC." },
+  { icon: DoorOpen, title: "Transparente para o aluno", text: "O aluno aceita antes de entrar, vê o que partilha e sai quando quiser. O professor é avisado." },
 ]
 
 export function LoginScreen() {
-  const [role, setRole] = useState<LoginRole>("professor")
   const [isSigningIn, setIsSigningIn] = useState(false)
+  const [authError, setAuthError] = useState<string | null>(null)
+
+  // Erro devolvido por /auth/callback (?auth_error=...): mostra-o e limpa o endereço
+  useEffect(() => {
+    const url = new URL(window.location.href)
+    const message = url.searchParams.get("auth_error")
+    if (!message) return
+    setAuthError(message)
+    url.searchParams.delete("auth_error")
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash)
+  }, [])
 
   async function handleGoogleSignIn() {
     setIsSigningIn(true)
-    localStorage.setItem(ROLE_STORAGE_KEY, role)
-    
-    const supabase = createClient()
-    
-    // Define explicitamente o redirecionamento para a rota /auth/callback
-    const redirectUrl = typeof window !== "undefined" 
-      ? `${window.location.origin}/auth/callback` 
-      : ""
-
-    const { error } = await supabase.auth.signInWithOAuth({
+    setAuthError(null)
+    const { error } = await createClient().auth.signInWithOAuth({
       provider: "google",
-      options: { 
-        redirectTo: redirectUrl 
-      },
+      options: { redirectTo: `${window.location.origin}/auth/callback` },
     })
-
     if (error) {
       console.error("Erro no login Supabase:", error.message)
+      setAuthError(error.message)
       setIsSigningIn(false)
     }
   }
 
   return (
     <main className="grid flex-1 lg:grid-cols-[1.1fr_1fr]">
-      <section className="relative hidden flex-col justify-between overflow-hidden border-r bg-card/40 p-10 lg:flex">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,var(--border)_1px,transparent_1px),linear-gradient(to_bottom,var(--border)_1px,transparent_1px)] bg-[size:40px_40px] opacity-40 [mask-image:radial-gradient(ellipse_at_center,black,transparent_75%)]"
-        />
-        <BrandMark size="lg" className="relative" />
-        <div className="relative flex max-w-md flex-col gap-8">
-          <div className="flex flex-col gap-3">
-            <h1 className="text-balance text-4xl font-semibold leading-tight tracking-tight">
-              A sala inteira, <span className="text-primary">sob o seu olhar.</span>
-            </h1>
-            <p className="text-pretty leading-relaxed text-muted-foreground">
-              Supervisione provas e aulas práticas no laboratório de informática com segurança e sem distrações.
-            </p>
-          </div>
-          <ul className="flex flex-col gap-4">
+      <section className="hidden flex-col justify-between gap-12 bg-card p-12 lg:flex xl:p-16">
+        <BrandMark size="lg" />
+        <div className="flex max-w-xl flex-col gap-12">
+          <h1 className="text-5xl leading-[1.05] font-semibold tracking-tight text-balance xl:text-6xl">
+            Dê a aula. A sala fica <span className="text-primary">à vista.</span>
+          </h1>
+          <ul className="grid gap-x-10 gap-y-8 xl:grid-cols-2">
             {features.map(({ icon: Icon, title, text }) => (
               <li key={title} className="flex gap-3">
-                <div className="flex size-9 shrink-0 items-center justify-center rounded-lg border bg-background/60 text-primary">
-                  <Icon className="size-4" aria-hidden="true" />
-                </div>
-                <div className="flex flex-col gap-0.5">
-                  <span className="text-sm font-medium">{title}</span>
-                  <span className="text-sm text-muted-foreground">{text}</span>
+                <Icon className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />
+                <div className="flex flex-col gap-1">
+                  <span className="font-medium">{title}</span>
+                  <span className="text-sm leading-relaxed text-pretty text-muted-foreground">{text}</span>
                 </div>
               </li>
             ))}
           </ul>
         </div>
-        <p className="relative text-xs text-muted-foreground">
-          {"© 2026 ArgusEdu · Plataforma de supervisão educativa"}
-        </p>
+        <p className="text-xs text-muted-foreground">© 2026 ArgusEdu</p>
       </section>
 
       <section className="flex items-center justify-center p-6 sm:p-10">
         <div className="flex w-full max-w-sm flex-col gap-8">
           <div className="flex flex-col gap-2">
             <BrandMark className="mb-4 lg:hidden" />
-            <h2 className="text-2xl font-semibold tracking-tight">Entrar</h2>
-            <p className="text-sm text-muted-foreground">Use a sua conta Google (pessoal ou da escola) para continuar.</p>
+            <h2 className="text-3xl font-semibold tracking-tight">Painel do professor</h2>
+            <p className="text-sm text-muted-foreground">Entre com a sua conta Google, pessoal ou da escola.</p>
           </div>
 
-          <fieldset className="flex flex-col gap-2">
-            <legend className="mb-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
-              Tipo de acesso
-            </legend>
-            <div role="radiogroup" aria-label="Tipo de acesso" className="grid grid-cols-2 gap-2">
-              {roles.map(({ id, label, hint, icon: Icon }) => {
-                const active = role === id
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    onClick={() => setRole(id)}
-                    className={cn(
-                      "flex flex-col items-start gap-2 rounded-xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      active ? "border-primary/50 bg-primary/10" : "bg-card hover:bg-accent",
-                    )}
-                  >
-                    <Icon className={cn("size-5", active ? "text-primary" : "text-muted-foreground")} aria-hidden="true" />
-                    <span className="flex flex-col">
-                      <span className="text-sm font-medium">{label}</span>
-                      <span className="text-xs text-muted-foreground">{hint}</span>
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
-          </fieldset>
 
           <div className="flex flex-col gap-3">
             <Button
@@ -134,10 +84,20 @@ export function LoginScreen() {
               <GoogleIcon className="size-5" />
               {isSigningIn ? "A redirecionar…" : "Entrar com Google"}
             </Button>
-            <p className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
-              <ShieldCheck className="size-3.5 text-primary" aria-hidden="true" />
-              Na primeira entrada escolhe o tipo de conta. Pode trocar depois.
-            </p>
+            {authError && (
+              <p role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+                <span>Não foi possível iniciar sessão: {authError}</span>
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-col items-start gap-2 border-t pt-6">
+            <p className="text-sm text-muted-foreground">É aluno? Entra nas aulas pela app para Windows.</p>
+            <a href={DOWNLOAD_PATH} className={buttonVariants({ variant: "secondary", size: "lg" })}>
+              <Download aria-hidden="true" />
+              Descarregar a app do aluno
+            </a>
           </div>
         </div>
       </section>
