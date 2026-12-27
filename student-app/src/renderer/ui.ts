@@ -32,16 +32,41 @@ export function formatTime(date: string | number | Date) {
   return new Date(date).toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" })
 }
 
-/** «hoje às 10:30», «ontem às 9:15», «12 de dezembro». */
+/** Tempo já decorrido: a partir de um dia, «14 dias e 1 h» em vez de «337:58:24». */
+export function formatElapsed(ms: number) {
+  const hours = Math.floor(ms / 3_600_000)
+  if (hours < 24) return formatDuration(ms)
+  const days = Math.floor(hours / 24)
+  return `${days} ${days === 1 ? "dia" : "dias"}${hours % 24 ? ` e ${hours % 24} h` : ""}`
+}
+
+/** Dias de calendário entre hoje e a data: 0 hoje, -1 ontem, 1 amanhã. */
+function dayOffset(date: Date) {
+  const day = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000
+  return day(date) - day(new Date())
+}
+
+function formatDate(date: Date) {
+  const sameYear = date.getFullYear() === new Date().getFullYear()
+  return date.toLocaleDateString("pt-PT", { day: "numeric", month: "long", ...(sameYear ? {} : { year: "numeric" }) })
+}
+
+const NEAR_DAYS: Record<number, string> = { [-1]: "ontem", 0: "hoje", 1: "amanhã" }
+
+/** «hoje às 10:30», «ontem às 09:15», «12 de dezembro». */
 export function formatDay(iso: string) {
   const date = new Date(iso)
-  const midnight = new Date()
-  midnight.setHours(0, 0, 0, 0)
-  const days = Math.floor((midnight.getTime() - date.getTime()) / 86_400_000) + 1
-  if (days <= 0) return `hoje às ${formatTime(date)}`
-  if (days === 1) return `ontem às ${formatTime(date)}`
-  const sameYear = date.getFullYear() === midnight.getFullYear()
-  return date.toLocaleDateString("pt-PT", { day: "numeric", month: "long", ...(sameYear ? {} : { year: "numeric" }) })
+  const near = NEAR_DAYS[dayOffset(date)]
+  return near ? `${near} às ${formatTime(date)}` : formatDate(date)
+}
+
+/** Para «Começou …» e «Termina …»: «às 10:30», «ontem às 09:15», «a 10 de dezembro, às 09:15». */
+export function formatMoment(value: string | number) {
+  const date = new Date(value)
+  const offset = dayOffset(date)
+  const time = `às ${formatTime(date)}`
+  if (offset === 0) return time
+  return NEAR_DAYS[offset] ? `${NEAR_DAYS[offset]} ${time}` : `a ${formatDate(date)}, ${time}`
 }
 
 const ICONS = {

@@ -45,7 +45,12 @@ const STALE_REASON = "Sem sinal da app (fechada à força ou sem rede)"
 const ENDING_SOON_MS = 5 * 60_000
 
 /** Um aviso por aluno: o mais recente substitui o anterior, para não se amontoarem. */
-const toastId = (alunoId: string) => `aluno-${alunoId}`
+/**
+ * Um aviso por aluno e por tipo: um aviso breve (mudou de janela) ou uma pergunta não substituem o que fica
+ * até o professor o fechar (saiu do bloqueio, saiu da supervisão, IA, pedido de ajuda).
+ */
+const TOAST_KINDS = ["fixo", "breve", "pergunta"] as const
+const toastId = (alunoId: string, kind: (typeof TOAST_KINDS)[number]) => `aluno-${alunoId}-${kind}`
 
 const RESYNC_MS = 30_000
 
@@ -113,7 +118,7 @@ export function Dashboard({ turmaId, onBack }: DashboardProps) {
   }, [supabase, turmaId])
 
   const openStudent = useCallback((id: string) => {
-    toast.dismiss(toastId(id))
+    for (const kind of TOAST_KINDS) toast.dismiss(toastId(id, kind))
     setSelectedId(id)
     setDrawerOpen(true)
   }, [])
@@ -146,7 +151,7 @@ export function Dashboard({ turmaId, onBack }: DashboardProps) {
       const sticky = STICKY_EVENTS.includes(event.tipo) || event.tipo === "ajuda"
       const show = event.tipo === "ajuda" ? toast.info : toast.warning
       show(event.aluno_nome, {
-        id: toastId(event.aluno_id),
+        id: toastId(event.aluno_id, sticky ? "fixo" : "breve"),
         description: `${describeEvent(event)} · ${timeOf(event.created_at)}`,
         // Saídas, IA e pedidos de ajuda ficam até o professor fechar o aviso
         duration: sticky ? Infinity : 6000,
@@ -180,7 +185,7 @@ export function Dashboard({ turmaId, onBack }: DashboardProps) {
         setMessages((prev) => (prev.some((m) => m.id === message.id) ? prev : [...prev, message]))
         if (message.autor_papel === "aluno" && openIdRef.current !== message.aluno_id) {
           toast.info(message.autor_nome, {
-            id: toastId(message.aluno_id),
+            id: toastId(message.aluno_id, "pergunta"),
             description: message.texto.slice(0, 120),
             duration: 10_000,
             closeButton: true,
