@@ -1,16 +1,16 @@
 import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
-import { Geist, Geist_Mono } from 'next/font/google'
+import { Bricolage_Grotesque, Geist, Geist_Mono } from 'next/font/google'
 import { Toaster } from '@/components/ui/sonner'
 import './globals.css'
 
 const geistSans = Geist({ subsets: ['latin'], variable: '--font-geist-sans' })
 const geistMono = Geist_Mono({ subsets: ['latin'], variable: '--font-geist-mono' })
+const bricolage = Bricolage_Grotesque({ subsets: ['latin'], variable: '--font-bricolage' })
 
 export const metadata: Metadata = {
-  title: 'ArgusEdu — Monitoramento de Sala de Aula',
-  description: 'Painel de monitoramento em tempo real para laboratórios de informática.',
-  generator: 'v0.app',
+  title: 'ArgusEdu — Painel do Professor',
+  description: 'Abra uma aula ou prova, acompanhe os alunos ao vivo e deixe a sessão acabar sozinha à hora certa.',
   icons: {
     icon: [
       {
@@ -32,7 +32,7 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   colorScheme: 'dark',
-  themeColor: '#18181b',
+  themeColor: '#0c1a20',
 }
 
 export default function RootLayout({
@@ -41,7 +41,7 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="pt-BR" className={`dark ${geistSans.variable} ${geistMono.variable}`}>
+    <html lang="pt-PT" className={`dark ${geistSans.variable} ${geistMono.variable} ${bricolage.variable}`}>
       <body className="antialiased">
         {children}
         <Toaster position="bottom-left" />

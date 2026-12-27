@@ -1,0 +1,75 @@
+# Gera o ArgusEdu-Aluno.exe e publica-o nas Releases, de onde a página /descarregar o vai buscar.
+# Corre quando uma versão nova da app (student-app/package.json) chega ao main; se essa versão já
+# estiver publicada, não faz nada. Também se pode correr à mão no separador Actions.
+name: Publicar app do aluno
+
+on:
+  push:
+    branches: [main]
+    paths: [student-app/package.json]
+  workflow_dispatch:
+
+permissions:
+  contents: write # criar a Release
+
+concurrency: publicar-app-aluno
+
+jobs:
+  publicar:
+    # Releases só a partir do main, também quando se corre à mão
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Valores públicos: ficam dentro do .exe de qualquer forma. Quem protege os dados são as regras (RLS) da base de dados.
+      ARGUS_SUPABASE_URL: https://kdhstufyzjymsuwybpmp.supabase.co
+      ARGUS_SUPABASE_ANON_KEY: sb_publishable_LWHs-7dTRoW5GiWO_G4Jzg_hYxSUZwL
+      ARGUS_WEB_URL: https://argus-edu-tau.vercel.app
+      ARGUS_REALTIME_PRIVATE: "false" # tem de ser igual a NEXT_PUBLIC_REALTIME_PRIVATE do painel
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: student-app/package-lock.json
+
+      - name: Ver se esta versão já está publicada
+        id: versao
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(node -p "require('./student-app/package.json').version")"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "nova=false" >> "$GITHUB_OUTPUT"
+            echo "A versão $tag já está publicada."
+          else
+            echo "nova=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Gerar o .exe
+        if: steps.versao.outputs.nova == 'true'
+        working-directory: student-app
+        run: |
+          npm ci
+          npm run typecheck
+          node build.mjs --production
+          npx electron-builder --win portable --publish never
+          test -f release/ArgusEdu-Aluno.exe
+
+      - name: Publicar
+        if: steps.versao.outputs.nova == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.versao.outputs.tag }}
+        run: |
+          cat > notas.md <<'NOTAS'
+          App do aluno ArgusEdu para Windows 10 e 11. É um só ficheiro: descarregar e abrir.
+
+          Se o Windows mostrar «O Windows protegeu o seu PC», carregue em «Mais informações» e «Executar mesmo assim»: a app ainda não está assinada com um certificado.
+          NOTAS
+          gh release create "$TAG" student-app/release/ArgusEdu-Aluno.exe --target "$GITHUB_SHA" --title "App do aluno ${TAG#v}" --notes-file notas.md --latest

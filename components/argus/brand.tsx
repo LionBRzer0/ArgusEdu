@@ -1,18 +1,22 @@
-import { ShieldCheck } from "lucide-react"
 import { cn } from "@/lib/utils"
+
+/** O olho de Argos em forma de pena de pavão. */
+export function EyeMark({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 32 32" className={className} aria-hidden="true">
+      <path fill="#0f766e" d="M16 1C24 7 30 13 30 20a14 11 0 0 1-28 0C2 13 8 7 16 1Z" />
+      <path fill="#5eead4" d="M16 7c5.5 4 9.5 8 9.5 13a9.5 7.5 0 0 1-19 0C6.5 15 10.5 11 16 7Z" />
+      <circle cx="16" cy="20" r="6" fill="#0c1a20" />
+      <circle cx="18" cy="18" r="1.8" fill="#fcd34d" />
+    </svg>
+  )
+}
 
 export function BrandMark({ className, size = "md" }: { className?: string; size?: "md" | "lg" }) {
   return (
     <div className={cn("flex items-center gap-2.5", className)}>
-      <div
-        className={cn(
-          "flex items-center justify-center rounded-lg border border-primary/30 bg-primary/10 text-primary",
-          size === "lg" ? "size-11" : "size-9",
-        )}
-      >
-        <ShieldCheck className={size === "lg" ? "size-6" : "size-5"} aria-hidden="true" />
-      </div>
-      <span className={cn("font-semibold tracking-tight", size === "lg" ? "text-xl" : "text-base")}>ArgusEdu</span>
+      <EyeMark className={size === "lg" ? "size-10" : "size-8"} />
+      <span className={cn("font-display font-semibold tracking-tight", size === "lg" ? "text-2xl" : "text-lg")}>ArgusEdu</span>
     </div>
   )
 }
